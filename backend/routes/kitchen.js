@@ -56,18 +56,16 @@ router.get('/food-logs', async (req, res) => {
     }
 });
 
-// ─── SURPLUS LISTINGS ─────────────────────────────────────────
-
 // @route   POST /api/kitchen/surplus
-// @desc    List surplus food — auto-classifies safety
+// @desc    List surplus food — classifies safety, returns nearby NGOs to choose from
 router.post('/surplus', async (req, res) => {
     try {
         const { foodItems, notes } = req.body;
 
-        // Run safety classification
+        // Run ML safety classification
         const classification = classifySurplus(foodItems);
 
-        // Create listing
+        // Create listing (status = 'pending' — kitchen must pick an NGO)
         const listing = await SurplusListing.create({
             kitchenId: req.user._id,
             foodItems,
@@ -77,31 +75,36 @@ router.post('/surplus', async (req, res) => {
                 reason: classification.reason,
                 destination: classification.destination,
                 hoursElapsed: classification.hoursElapsed,
+                safetyScore: classification.safetyScore,
+                confidence: classification.confidence,
+                probabilities: classification.probabilities,
+                factors: classification.factors,
+                modelVersion: classification.modelVersion,
+                itemResults: classification.itemResults,
             },
             notes,
         });
 
-        // Auto-match to nearest NGO if safe or urgent
-        let matchedNgo = null;
+        // Find nearby NGOs for kitchen to choose from (don't auto-match)
+        let suggestedNGOs = [];
         if (['safe', 'urgent'].includes(classification.status) && req.user.location) {
-            matchedNgo = await matchSurplusToNGO(req.user.location, listing.totalQuantity);
-            if (matchedNgo) {
-                listing.matchedNgoId = matchedNgo._id;
-                listing.matchedNgoDistance = matchedNgo.distance;
-                listing.status = 'matched';
-                await listing.save();
-            }
+            const { findNearbyNGOs } = require('../services/ngoMatcher');
+            suggestedNGOs = await findNearbyNGOs(req.user.location, 50, 10);
         }
 
         res.status(201).json({
             success: true,
             data: listing,
             classification,
-            matchedNgo: matchedNgo ? {
-                name: matchedNgo.name,
-                organization: matchedNgo.organization,
-                distance: matchedNgo.distance,
-            } : null,
+            suggestedNGOs: suggestedNGOs.map(ngo => ({
+                _id: ngo._id,
+                name: ngo.name,
+                organization: ngo.organization,
+                phone: ngo.phone,
+                distance: ngo.distance,
+                capacity: ngo.capacity,
+                city: ngo.address?.city,
+            })),
         });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
@@ -121,6 +124,51 @@ router.get('/surplus', async (req, res) => {
             .sort({ createdAt: -1 });
 
         res.json({ success: true, data: listings });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// @route   PATCH /api/kitchen/surplus/:id/select-ngo
+// @desc    Kitchen selects an NGO for pickup
+router.patch('/surplus/:id/select-ngo', async (req, res) => {
+    try {
+        const { ngoId, distance } = req.body;
+        const listing = await SurplusListing.findOne({ _id: req.params.id, kitchenId: req.user._id });
+        if (!listing) {
+            return res.status(404).json({ success: false, message: 'Listing not found' });
+        }
+
+        listing.matchedNgoId = ngoId;
+        listing.matchedNgoDistance = distance;
+        listing.status = 'matched';
+        await listing.save();
+
+        // Create notification for the selected NGO
+        const Notification = require('../models/Notification');
+        await Notification.create({
+            userId: ngoId,
+            type: 'surplus_matched',
+            title: '🍽️ New Surplus Available!',
+            message: `${req.user.organization || req.user.name} has ${listing.totalQuantity} kg of food for pickup.`,
+            data: { surplusId: listing._id, kitchenName: req.user.organization },
+        });
+
+        // Push real-time notification via Socket.io
+        const io = req.app.get('io');
+        if (io) {
+            io.to(`user-${ngoId}`).emit('notification', {
+                _id: Date.now(),
+                type: 'surplus_matched',
+                title: '🍽️ New Surplus Available!',
+                message: `${req.user.organization || req.user.name} has ${listing.totalQuantity} kg of food for pickup.`,
+                createdAt: new Date(),
+                read: false,
+            });
+        }
+
+        await listing.populate('matchedNgoId', 'name organization phone');
+        res.json({ success: true, data: listing });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }

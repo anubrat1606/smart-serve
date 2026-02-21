@@ -36,8 +36,8 @@ export default function Navbar() {
                             </Link>
                             {user.role === 'kitchen' && (
                                 <>
-                                    <Link to="/kitchen/food-log" className="nav-link" onClick={() => setMobileOpen(false)}>Food Log</Link>
-                                    <Link to="/kitchen/surplus" className="nav-link" onClick={() => setMobileOpen(false)}>Surplus</Link>
+                                    <Link to="/kitchen/food-log" className="nav-link" onClick={() => setMobileOpen(false)}>Daily Log</Link>
+                                    <Link to="/kitchen/surplus" className="nav-link" onClick={() => setMobileOpen(false)}>Surplus History</Link>
                                     <Link to="/kitchen/analytics" className="nav-link" onClick={() => setMobileOpen(false)}>Analytics</Link>
                                 </>
                             )}

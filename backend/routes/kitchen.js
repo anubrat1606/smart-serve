@@ -1,9 +1,11 @@
 const express = require('express');
 const FoodLog = require('../models/FoodLog');
 const SurplusListing = require('../models/SurplusListing');
+const MenuTemplate = require('../models/MenuTemplate');
 const { protect, authorize } = require('../middleware/auth');
 const { classifySurplus } = require('../services/safetyClassifier');
 const { matchSurplusToNGO } = require('../services/ngoMatcher');
+const { findNearbyNGOs } = require('../services/ngoMatcher');
 const { generateSuggestions } = require('../services/smartSuggestions');
 
 const router = express.Router();
@@ -11,10 +13,68 @@ const router = express.Router();
 // All kitchen routes require auth + kitchen role
 router.use(protect, authorize('kitchen', 'admin'));
 
+// ─── MENU TEMPLATES ───────────────────────────────────────────
+
+// @route   POST /api/kitchen/menu-template
+// @desc    Create a new menu template
+router.post('/menu-template', async (req, res) => {
+    try {
+        const { name, items, isDefault } = req.body;
+        const template = await MenuTemplate.create({
+            kitchenId: req.user._id,
+            name,
+            items,
+            isDefault: isDefault || false,
+        });
+        res.status(201).json({ success: true, data: template });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// @route   GET /api/kitchen/menu-templates
+// @desc    Get all menu templates for this kitchen
+router.get('/menu-templates', async (req, res) => {
+    try {
+        const templates = await MenuTemplate.find({ kitchenId: req.user._id }).sort({ isDefault: -1, updatedAt: -1 });
+        res.json({ success: true, data: templates });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// @route   PUT /api/kitchen/menu-template/:id
+// @desc    Update a menu template
+router.put('/menu-template/:id', async (req, res) => {
+    try {
+        const template = await MenuTemplate.findOneAndUpdate(
+            { _id: req.params.id, kitchenId: req.user._id },
+            req.body,
+            { new: true, runValidators: true }
+        );
+        if (!template) return res.status(404).json({ success: false, message: 'Template not found' });
+        res.json({ success: true, data: template });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// @route   DELETE /api/kitchen/menu-template/:id
+// @desc    Delete a menu template
+router.delete('/menu-template/:id', async (req, res) => {
+    try {
+        const template = await MenuTemplate.findOneAndDelete({ _id: req.params.id, kitchenId: req.user._id });
+        if (!template) return res.status(404).json({ success: false, message: 'Template not found' });
+        res.json({ success: true, message: 'Template deleted' });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
 // ─── FOOD LOGS ────────────────────────────────────────────────
 
 // @route   POST /api/kitchen/food-log
-// @desc    Create a daily food log entry
+// @desc    Create a daily food log + auto-create surplus from leftovers
 router.post('/food-log', async (req, res) => {
     try {
         const { date, mealType, items, notes } = req.body;
@@ -25,7 +85,66 @@ router.post('/food-log', async (req, res) => {
             items,
             notes,
         });
-        res.status(201).json({ success: true, data: log });
+
+        // Auto-create surplus from items with leftover > 0
+        const leftoverItems = items.filter(i => (parseFloat(i.quantityLeftover) || 0) > 0);
+        let surplusResult = null;
+        let suggestedNGOs = [];
+
+        if (leftoverItems.length > 0) {
+            const surplusFoodItems = leftoverItems.map(i => ({
+                name: i.name,
+                quantity: parseFloat(i.quantityLeftover) || 0,
+                unit: i.unit || 'kg',
+                foodType: i.foodType || 'cooked_veg',
+                timePrepared: new Date(date || Date.now()),
+                storageCondition: i.storageCondition || 'room_temperature',
+            }));
+
+            // Run ML safety classification
+            const classification = classifySurplus(surplusFoodItems);
+
+            const listing = await SurplusListing.create({
+                kitchenId: req.user._id,
+                foodItems: surplusFoodItems,
+                safetyStatus: classification.status,
+                classificationDetails: {
+                    label: classification.label,
+                    reason: classification.reason,
+                    destination: classification.destination,
+                    hoursElapsed: classification.hoursElapsed,
+                    safetyScore: classification.safetyScore,
+                    confidence: classification.confidence,
+                    probabilities: classification.probabilities,
+                    factors: classification.factors,
+                    modelVersion: classification.modelVersion,
+                    itemResults: classification.itemResults,
+                },
+                notes: `Auto-created from daily log: ${mealType}`,
+            });
+
+            // Find nearby NGOs if safe/urgent
+            if (['safe', 'urgent'].includes(classification.status) && req.user.location) {
+                suggestedNGOs = await findNearbyNGOs(req.user.location, 50, 10);
+                suggestedNGOs = suggestedNGOs.map(ngo => ({
+                    _id: ngo._id,
+                    name: ngo.name,
+                    organization: ngo.organization,
+                    phone: ngo.phone,
+                    distance: ngo.distance,
+                    capacity: ngo.capacity,
+                    city: ngo.address?.city,
+                }));
+            }
+
+            surplusResult = {
+                listing,
+                classification,
+                suggestedNGOs,
+            };
+        }
+
+        res.status(201).json({ success: true, data: log, surplus: surplusResult });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }

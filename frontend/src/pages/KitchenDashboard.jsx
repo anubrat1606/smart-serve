@@ -32,8 +32,7 @@ export default function KitchenDashboard() {
                     <p className="subtitle">Welcome, {user?.organization || user?.name}</p>
                 </div>
                 <div className="dashboard-actions">
-                    <Link to="/kitchen/food-log" className="btn-primary"><FiClipboard /> Log Food</Link>
-                    <Link to="/kitchen/surplus" className="btn-secondary"><FiPackage /> List Surplus</Link>
+                    <Link to="/kitchen/food-log" className="btn-primary"><FiClipboard /> Daily Log</Link>
                 </div>
             </div>
 

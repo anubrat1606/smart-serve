@@ -1,10 +1,4 @@
-const express = require('express');
-const multer = require('multer');
-const path = require('path');
-const SurplusListing = require('../models/SurplusListing');
-const Pickup = require('../models/Pickup');
-const User = require('../models/User');
-const { protect, authorize } = require('../middleware/auth');
+const express = require('express');\nconst multer = require('multer');\nconst path = require('path');\nconst SurplusListing = require('../models/SurplusListing');\nconst Pickup = require('../models/Pickup');\nconst User = require('../models/User');\nconst { protect, authorize } = require('../middleware/auth');\nconst { updateOrderStatusInFirebase } = require('../config/firebase');
 
 const router = express.Router();
 
@@ -133,6 +127,23 @@ router.patch('/pickup/:id/status', async (req, res) => {
 
         // Sync status to surplus listing
         await SurplusListing.findByIdAndUpdate(pickup.surplusId, { status });
+
+        // Sync to Firebase RTDB
+        updateOrderStatusInFirebase(pickup.surplusId, {
+            status,
+            ngoName: req.user.organization || req.user.name,
+        });
+
+        // Emit real-time event
+        const io = req.app.get('io');
+        if (io) {
+            io.emit('surplus-status-update', {
+                surplusId: pickup.surplusId,
+                status,
+                ngoName: req.user.organization || req.user.name,
+                timestamp: new Date().toISOString(),
+            });
+        }
 
         res.json({ success: true, data: pickup });
     } catch (error) {

@@ -2,11 +2,13 @@ const express = require('express');
 const FoodLog = require('../models/FoodLog');
 const SurplusListing = require('../models/SurplusListing');
 const MenuTemplate = require('../models/MenuTemplate');
+const BiogasPlant = require('../models/BiogasPlant');
 const { protect, authorize } = require('../middleware/auth');
 const { classifySurplus } = require('../services/safetyClassifier');
 const { matchSurplusToNGO } = require('../services/ngoMatcher');
 const { findNearbyNGOs } = require('../services/ngoMatcher');
 const { generateSuggestions } = require('../services/smartSuggestions');
+const { syncOrderToFirebase, updateOrderStatusInFirebase, syncBiogasRedirect } = require('../config/firebase');
 
 const router = express.Router();
 
@@ -206,9 +208,27 @@ router.post('/surplus', async (req, res) => {
 
         // Find nearby NGOs for kitchen to choose from (don't auto-match)
         let suggestedNGOs = [];
+        let nearestBiogasPlant = null;
+
         if (['safe', 'urgent'].includes(classification.status) && req.user.location) {
             const { findNearbyNGOs } = require('../services/ngoMatcher');
             suggestedNGOs = await findNearbyNGOs(req.user.location, 50, 10);
+        }
+
+        // If food is unsafe/spoiled, auto-find nearest biogas plant
+        if (['unsafe', 'spoiled'].includes(classification.status)) {
+            const kitchenCoords = req.user.location?.coordinates || [0, 0];
+            const plants = await BiogasPlant.find({ isActive: true });
+            if (plants.length > 0) {
+                const plantsWithDistance = plants.map(p => ({
+                    ...p.toObject(),
+                    distanceKm: haversineDistance(
+                        kitchenCoords[1], kitchenCoords[0],
+                        p.location?.coordinates?.[1] || 0, p.location?.coordinates?.[0] || 0
+                    ),
+                })).sort((a, b) => a.distanceKm - b.distanceKm);
+                nearestBiogasPlant = plantsWithDistance[0];
+            }
         }
 
         res.status(201).json({
@@ -224,7 +244,34 @@ router.post('/surplus', async (req, res) => {
                 capacity: ngo.capacity,
                 city: ngo.address?.city,
             })),
+            nearestBiogasPlant: nearestBiogasPlant ? {
+                _id: nearestBiogasPlant._id,
+                name: nearestBiogasPlant.name,
+                address: nearestBiogasPlant.address,
+                phone: nearestBiogasPlant.phone,
+                distanceKm: nearestBiogasPlant.distanceKm,
+                capacityKgPerDay: nearestBiogasPlant.capacityKgPerDay,
+            } : null,
         });
+
+        // Sync to Firebase RTDB for real-time cross-dashboard sync
+        syncOrderToFirebase({
+            ...listing.toObject(),
+            kitchenName: req.user.organization || req.user.name,
+        });
+
+        // Emit real-time event via Socket.io
+        const io = req.app.get('io');
+        if (io) {
+            io.emit('surplus-status-update', {
+                surplusId: listing._id,
+                status: listing.status,
+                safetyStatus: classification.status,
+                kitchenName: req.user.organization || req.user.name,
+                totalQuantity: listing.totalQuantity,
+                timestamp: new Date().toISOString(),
+            });
+        }
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
@@ -243,6 +290,62 @@ router.get('/surplus', async (req, res) => {
             .sort({ createdAt: -1 });
 
         res.json({ success: true, data: listings });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// @route   DELETE /api/kitchen/surplus/:id
+// @desc    Delete a surplus listing (only if status is 'listed')
+router.delete('/surplus/:id', async (req, res) => {
+    try {
+        const listing = await SurplusListing.findOne({ _id: req.params.id, kitchenId: req.user._id });
+        if (!listing) {
+            return res.status(404).json({ success: false, message: 'Listing not found' });
+        }
+        if (listing.status !== 'listed') {
+            return res.status(400).json({ success: false, message: 'Cannot delete a listing that has already been matched or picked up' });
+        }
+        await SurplusListing.findByIdAndDelete(req.params.id);
+        res.json({ success: true, message: 'Surplus listing deleted' });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// @route   PUT /api/kitchen/surplus/:id
+// @desc    Edit a surplus listing (only if status is 'listed') — re-runs classification
+router.put('/surplus/:id', async (req, res) => {
+    try {
+        const listing = await SurplusListing.findOne({ _id: req.params.id, kitchenId: req.user._id });
+        if (!listing) {
+            return res.status(404).json({ success: false, message: 'Listing not found' });
+        }
+        if (listing.status !== 'listed') {
+            return res.status(400).json({ success: false, message: 'Cannot edit a listing that has already been matched or picked up' });
+        }
+
+        const { foodItems, notes } = req.body;
+        const classification = classifySurplus(foodItems);
+
+        listing.foodItems = foodItems;
+        listing.safetyStatus = classification.status;
+        listing.classificationDetails = {
+            label: classification.label,
+            reason: classification.reason,
+            destination: classification.destination,
+            hoursElapsed: classification.hoursElapsed,
+            safetyScore: classification.safetyScore,
+            confidence: classification.confidence,
+            probabilities: classification.probabilities,
+            factors: classification.factors,
+            modelVersion: classification.modelVersion,
+            itemResults: classification.itemResults,
+        };
+        if (notes !== undefined) listing.notes = notes;
+        await listing.save();
+
+        res.json({ success: true, data: listing, classification });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
@@ -288,6 +391,22 @@ router.patch('/surplus/:id/select-ngo', async (req, res) => {
 
         await listing.populate('matchedNgoId', 'name organization phone');
         res.json({ success: true, data: listing });
+
+        // Sync to Firebase RTDB
+        updateOrderStatusInFirebase(listing._id, {
+            status: 'matched',
+            matchedNgoId: ngoId,
+            ngoName: listing.matchedNgoId?.organization || listing.matchedNgoId?.name || '',
+        });
+
+        // Emit real-time event
+        io.emit('surplus-status-update', {
+            surplusId: listing._id,
+            status: 'matched',
+            kitchenName: req.user.organization || req.user.name,
+            ngoName: listing.matchedNgoId?.organization || listing.matchedNgoId?.name,
+            timestamp: new Date().toISOString(),
+        });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
@@ -304,6 +423,20 @@ router.patch('/surplus/:id/confirm', async (req, res) => {
 
         listing.status = 'pickup_confirmed';
         await listing.save();
+
+        // Sync to Firebase RTDB
+        updateOrderStatusInFirebase(listing._id, { status: 'pickup_confirmed' });
+
+        // Emit real-time event
+        const io = req.app.get('io');
+        if (io) {
+            io.emit('surplus-status-update', {
+                surplusId: listing._id,
+                status: 'pickup_confirmed',
+                kitchenName: req.user.organization || req.user.name,
+                timestamp: new Date().toISOString(),
+            });
+        }
 
         res.json({ success: true, data: listing });
     } catch (error) {
@@ -355,6 +488,89 @@ router.get('/analytics', async (req, res) => {
             },
         ]);
 
+        // ─── NEW: Meal-Type Breakdown ─────────────────────────
+        const mealTypes = ['breakfast', 'lunch', 'dinner', 'snack'];
+        const mealTypeBreakdown = mealTypes.map(meal => {
+            const mealLogs = logs.filter(l => l.mealType === meal);
+            const cooked = mealLogs.reduce((s, l) => s + l.totalCooked, 0);
+            const leftover = mealLogs.reduce((s, l) => s + l.totalLeftover, 0);
+            const cost = Math.round(mealLogs.reduce((s, l) => s + l.costLoss, 0));
+            return {
+                mealType: meal,
+                count: mealLogs.length,
+                totalCooked: Math.round(cooked * 10) / 10,
+                totalLeftover: Math.round(leftover * 10) / 10,
+                wastePercent: cooked > 0 ? Math.round((leftover / cooked) * 100 * 10) / 10 : 0,
+                costLoss: cost,
+            };
+        }).filter(m => m.count > 0);
+
+        // ─── NEW: Top Wasted Items Leaderboard ────────────────
+        const itemMap = {};
+        for (const log of logs) {
+            for (const item of log.items || []) {
+                const key = item.name?.toLowerCase().trim();
+                if (!key) continue;
+                if (!itemMap[key]) {
+                    itemMap[key] = { name: item.name, totalCooked: 0, totalLeftover: 0, totalCostLoss: 0, occurrences: 0 };
+                }
+                itemMap[key].totalCooked += item.quantityCooked || 0;
+                itemMap[key].totalLeftover += item.quantityLeftover || 0;
+                itemMap[key].totalCostLoss += (item.quantityLeftover || 0) * (item.costPerUnit || 0);
+                itemMap[key].occurrences += 1;
+            }
+        }
+        const topWastedItems = Object.values(itemMap)
+            .map(i => ({
+                ...i,
+                totalCooked: Math.round(i.totalCooked * 10) / 10,
+                totalLeftover: Math.round(i.totalLeftover * 10) / 10,
+                totalCostLoss: Math.round(i.totalCostLoss),
+                wastePercent: i.totalCooked > 0 ? Math.round((i.totalLeftover / i.totalCooked) * 100 * 10) / 10 : 0,
+            }))
+            .filter(i => i.totalLeftover > 0)
+            .sort((a, b) => b.totalLeftover - a.totalLeftover)
+            .slice(0, 10);
+
+        // ─── NEW: Surplus → Donation Conversion ───────────────
+        const surplusConversionAgg = await SurplusListing.aggregate([
+            { $match: { kitchenId: req.user._id } },
+            {
+                $group: {
+                    _id: '$status',
+                    count: { $sum: 1 },
+                    totalKg: { $sum: '$totalQuantity' },
+                }
+            },
+        ]);
+        const conversionMap = {};
+        let totalSurplus = 0;
+        for (const s of surplusConversionAgg) {
+            conversionMap[s._id] = { count: s.count, totalKg: Math.round(s.totalKg * 10) / 10 };
+            totalSurplus += s.count;
+        }
+        const deliveredCount = conversionMap.delivered?.count || 0;
+        const surplusConversion = {
+            total: totalSurplus,
+            byStatus: conversionMap,
+            delivered: deliveredCount,
+            conversionRate: totalSurplus > 0 ? Math.round((deliveredCount / totalSurplus) * 100 * 10) / 10 : 0,
+        };
+
+        // ─── NEW: Food Type Distribution ──────────────────────
+        const foodTypeDistribution = await SurplusListing.aggregate([
+            { $match: { kitchenId: req.user._id } },
+            { $unwind: '$foodItems' },
+            {
+                $group: {
+                    _id: '$foodItems.foodType',
+                    count: { $sum: 1 },
+                    totalKg: { $sum: '$foodItems.quantity' },
+                }
+            },
+            { $sort: { totalKg: -1 } },
+        ]);
+
         // Smart suggestions
         const suggestions = await generateSuggestions(req.user._id, days);
 
@@ -365,6 +581,10 @@ router.get('/analytics', async (req, res) => {
                 overview: { totalLogs: logs.length, totalCooked, totalLeftover, avgWaste, totalCostLoss },
                 dailyTrend,
                 surplusStats,
+                mealTypeBreakdown,
+                topWastedItems,
+                surplusConversion,
+                foodTypeDistribution,
                 suggestions,
             },
         });
@@ -372,5 +592,16 @@ router.get('/analytics', async (req, res) => {
         res.status(500).json({ success: false, message: error.message });
     }
 });
+
+// Haversine distance helper
+function haversineDistance(lat1, lon1, lat2, lon2) {
+    const R = 6371;
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLon = (lon2 - lon1) * Math.PI / 180;
+    const a = Math.sin(dLat / 2) ** 2 +
+        Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+        Math.sin(dLon / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
 module.exports = router;

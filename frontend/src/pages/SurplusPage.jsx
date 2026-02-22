@@ -1,13 +1,14 @@
 import { useState, useEffect } from 'react';
 import api from '../utils/api';
 import toast from 'react-hot-toast';
-import { FiPlus, FiTrash2, FiSend, FiAlertCircle, FiCheckCircle, FiClock, FiSlash, FiMapPin, FiPhone, FiUsers, FiShield } from 'react-icons/fi';
+import { FiPlus, FiTrash2, FiEdit2, FiSend, FiAlertCircle, FiCheckCircle, FiClock, FiSlash, FiMapPin, FiPhone, FiUsers, FiShield, FiZap } from 'react-icons/fi';
 
 const SAFETY_ICONS = { safe: <FiCheckCircle />, urgent: <FiClock />, unsafe: <FiAlertCircle />, spoiled: <FiSlash /> };
 const SAFETY_COLORS = { safe: '#16a34a', urgent: '#f59e0b', unsafe: '#ef4444', spoiled: '#6b7280' };
 
 export default function SurplusPage() {
-    const [mode, setMode] = useState('list'); // list, create, select-ngo
+    const [mode, setMode] = useState('list'); // list, create, edit, select-ngo, biogas-redirect
+    const [editingId, setEditingId] = useState(null);
     const [listings, setListings] = useState([]);
     const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
@@ -17,8 +18,10 @@ export default function SurplusPage() {
     // After listing surplus — ML results + NGO options
     const [classificationResult, setClassificationResult] = useState(null);
     const [suggestedNGOs, setSuggestedNGOs] = useState([]);
+    const [nearestBiogasPlant, setNearestBiogasPlant] = useState(null);
     const [currentListingId, setCurrentListingId] = useState(null);
     const [selectingNgo, setSelectingNgo] = useState(null);
+    const [redirectingBiogas, setRedirectingBiogas] = useState(false);
 
     useEffect(() => { loadListings(); }, []);
 
@@ -48,17 +51,58 @@ export default function SurplusPage() {
                     timePrepared: new Date(i.timePrepared).toISOString(),
                 })),
             };
-            const res = await api.post('/kitchen/surplus', payload);
-            setClassificationResult(res.data.classification);
-            setSuggestedNGOs(res.data.suggestedNGOs || []);
-            setCurrentListingId(res.data.data._id);
-            setMode('select-ngo');
-            toast.success(`Listed! Safety: ${res.data.classification.label}`);
+
+            if (mode === 'edit' && editingId) {
+                const res = await api.put(`/kitchen/surplus/${editingId}`, payload);
+                toast.success(`Updated! Safety: ${res.data.classification.label}`);
+                setEditingId(null);
+                setMode('list');
+                loadListings();
+            } else {
+                const res = await api.post('/kitchen/surplus', payload);
+                setClassificationResult(res.data.classification);
+                setCurrentListingId(res.data.data._id);
+
+                // If food is unsafe/spoiled, show biogas redirect flow
+                if (['unsafe', 'spoiled'].includes(res.data.classification.status)) {
+                    setNearestBiogasPlant(res.data.nearestBiogasPlant || null);
+                    setMode('biogas-redirect');
+                    toast.success(`Listed! Food classified as ${res.data.classification.label} — redirecting to biogas plant`);
+                } else {
+                    setSuggestedNGOs(res.data.suggestedNGOs || []);
+                    setMode('select-ngo');
+                    toast.success(`Listed! Safety: ${res.data.classification.label}`);
+                }
+            }
         } catch (err) {
-            toast.error(err.response?.data?.message || 'Failed to list surplus');
+            toast.error(err.response?.data?.message || 'Failed to save surplus');
         } finally {
             setSubmitting(false);
         }
+    };
+
+    const deleteListing = async (id) => {
+        if (!window.confirm('Are you sure you want to delete this surplus listing?')) return;
+        try {
+            await api.delete(`/kitchen/surplus/${id}`);
+            toast.success('Surplus listing deleted');
+            loadListings();
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to delete');
+        }
+    };
+
+    const startEdit = (listing) => {
+        setEditingId(listing._id);
+        setItems(listing.foodItems.map(i => ({
+            name: i.name,
+            quantity: i.quantity,
+            unit: i.unit,
+            foodType: i.foodType,
+            timePrepared: new Date(i.timePrepared).toISOString().slice(0, 16),
+            storageCondition: i.storageCondition,
+        })));
+        setMode('edit');
     };
 
     const selectNGO = async (ngo) => {
@@ -89,23 +133,62 @@ export default function SurplusPage() {
         } catch { toast.error('Failed to confirm'); }
     };
 
+    const redirectToBiogas = async (plantId) => {
+        setRedirectingBiogas(true);
+        try {
+            const res = await api.post(`/biogas/redirect/${currentListingId}`, {
+                plantId,
+                reason: `Food classified as "${classificationResult?.label}" — not fit for human consumption`,
+            });
+            toast.success(res.data.message || 'Redirected to biogas plant!');
+            setMode('list');
+            setClassificationResult(null);
+            setNearestBiogasPlant(null);
+            setItems([{ name: '', quantity: '', unit: 'kg', foodType: 'cooked_veg', timePrepared: '', storageCondition: 'room_temperature' }]);
+            loadListings();
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to redirect to biogas plant');
+        } finally {
+            setRedirectingBiogas(false);
+        }
+    };
+
+    const autoRedirectBiogas = async (surplusId) => {
+        try {
+            const res = await api.post(`/biogas/auto-redirect/${surplusId}`);
+            toast.success(res.data.message || 'Auto-redirected to nearest biogas plant!');
+            loadListings();
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to auto-redirect');
+        }
+    };
+
     if (loading) return <div className="loading-screen"><div className="spinner"></div></div>;
 
     return (
         <div className="page-form">
             <div className="page-header">
                 <h1>📦 Surplus Food</h1>
-                {mode !== 'select-ngo' && (
-                    <button className="btn-primary" onClick={() => setMode(mode === 'list' ? 'create' : 'list')}>
+                {mode !== 'select-ngo' && mode !== 'biogas-redirect' && (
+                    <button className="btn-primary" onClick={() => {
+                        if (mode === 'list') {
+                            setMode('create');
+                            setEditingId(null);
+                            setItems([{ name: '', quantity: '', unit: 'kg', foodType: 'cooked_veg', timePrepared: '', storageCondition: 'room_temperature' }]);
+                        } else {
+                            setMode('list');
+                            setEditingId(null);
+                        }
+                    }}>
                         {mode === 'list' ? <><FiPlus /> List New Surplus</> : 'View Listings'}
                     </button>
                 )}
             </div>
 
             {/* ─── CREATE FORM ─── */}
-            {mode === 'create' && (
+            {(mode === 'create' || mode === 'edit') && (
                 <form onSubmit={handleSubmit} className="card">
-                    <h3 className="section-title">Add Surplus Food Items</h3>
+                    <h3 className="section-title">{mode === 'edit' ? 'Edit Surplus Food Items' : 'Add Surplus Food Items'}</h3>
                     {items.map((item, idx) => (
                         <div key={idx} className="surplus-form-item">
                             <div className="form-row">
@@ -149,7 +232,9 @@ export default function SurplusPage() {
                     <button type="button" className="btn-secondary" onClick={addItem}><FiPlus /> Add Item</button>
                     <div className="form-actions">
                         <button type="submit" className="btn-primary" disabled={submitting}>
-                            {submitting ? 'Classifying & Listing...' : <><FiSend /> Classify & List Surplus</>}
+                            {submitting
+                                ? (mode === 'edit' ? 'Updating...' : 'Classifying & Listing...')
+                                : (mode === 'edit' ? <><FiEdit2 /> Update & Re-classify</> : <><FiSend /> Classify & List Surplus</>)}
                         </button>
                     </div>
                 </form>
@@ -252,6 +337,80 @@ export default function SurplusPage() {
                 </div>
             )}
 
+            {/* ─── BIOGAS REDIRECT FLOW ─── */}
+            {mode === 'biogas-redirect' && classificationResult && (
+                <div>
+                    <div className="card" style={{ borderLeft: '4px solid #d97706' }}>
+                        <h3 className="card-title" style={{ color: '#d97706' }}><FiZap /> Food Not Fit for Human Consumption</h3>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+                            <span style={{ fontSize: '2rem' }}>{SAFETY_ICONS[classificationResult.status]}</span>
+                            <div>
+                                <h2 style={{ color: SAFETY_COLORS[classificationResult.status], margin: 0, fontSize: '1.2rem' }}>
+                                    {classificationResult.label}
+                                </h2>
+                                <p style={{ color: '#64748b', fontSize: '0.85rem', margin: 0 }}>{classificationResult.reason}</p>
+                            </div>
+                        </div>
+
+                        {classificationResult.safetyScore !== undefined && (
+                            <div style={{ marginBottom: 16 }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', fontWeight: 600, color: '#64748b', marginBottom: 4 }}>
+                                    <span>Safety Score</span>
+                                    <span>{(classificationResult.safetyScore * 100).toFixed(1)}% (Confidence: {classificationResult.confidence}%)</span>
+                                </div>
+                                <div style={{ background: '#f1f5f9', borderRadius: 8, height: 12, overflow: 'hidden' }}>
+                                    <div style={{ width: `${classificationResult.safetyScore * 100}%`, height: '100%', borderRadius: 8, background: `linear-gradient(90deg, #ef4444, #f59e0b, #22c55e)`, transition: 'width 0.5s' }} />
+                                </div>
+                            </div>
+                        )}
+
+                        <div style={{ padding: '16px', background: '#fffbeb', borderRadius: 12, border: '1px solid #fcd34d', marginTop: 16 }}>
+                            <p style={{ fontSize: '0.9rem', fontWeight: 600, color: '#92400e', margin: 0 }}>
+                                ⚡ This food will be redirected to the nearest biogas plant for sustainable energy conversion instead of going to waste.
+                            </p>
+                            <p style={{ fontSize: '0.78rem', color: '#92400e', margin: '8px 0 0' }}>
+                                Food waste converted to biogas produces renewable energy and reduces methane emissions from landfills.
+                            </p>
+                        </div>
+                    </div>
+
+                    {nearestBiogasPlant ? (
+                        <div className="card" style={{ borderLeft: '4px solid #16a34a' }}>
+                            <h3 className="card-title"><FiZap /> Nearest Biogas Plant</h3>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 18px', background: '#f8fafc', borderRadius: 12, border: '1px solid #e2e8f0' }}>
+                                <div>
+                                    <h4 style={{ fontSize: '0.95rem', fontWeight: 700, margin: 0, color: '#1e293b' }}>{nearestBiogasPlant.name}</h4>
+                                    <p style={{ fontSize: '0.78rem', color: '#64748b', margin: '2px 0 0', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                                        <span><FiMapPin style={{ verticalAlign: 'middle' }} /> {nearestBiogasPlant.distanceKm} km away</span>
+                                        {nearestBiogasPlant.address?.city && <span>📍 {nearestBiogasPlant.address.city}</span>}
+                                        {nearestBiogasPlant.capacityKgPerDay && <span>⚡ Capacity: {nearestBiogasPlant.capacityKgPerDay} kg/day</span>}
+                                        {nearestBiogasPlant.phone && <span><FiPhone style={{ verticalAlign: 'middle' }} /> {nearestBiogasPlant.phone}</span>}
+                                    </p>
+                                </div>
+                                <button
+                                    className="btn-primary btn-sm"
+                                    disabled={redirectingBiogas}
+                                    onClick={() => redirectToBiogas(nearestBiogasPlant._id)}
+                                    style={{ background: '#d97706', borderColor: '#d97706' }}
+                                >
+                                    {redirectingBiogas ? 'Redirecting...' : '⚡ Redirect to Biogas Plant'}
+                                </button>
+                            </div>
+                        </div>
+                    ) : (
+                        <div className="card">
+                            <div className="empty-state" style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>
+                                <p>No biogas plants registered nearby. The food has been listed and can be composted.</p>
+                            </div>
+                        </div>
+                    )}
+
+                    <button className="btn-secondary" style={{ marginTop: 12 }} onClick={() => { setMode('list'); loadListings(); }}>
+                        Skip — Go to Listings
+                    </button>
+                </div>
+            )}
+
             {/* ─── LISTINGS ─── */}
             {mode === 'list' && (
                 <div className="surplus-listings">
@@ -281,6 +440,14 @@ export default function SurplusPage() {
                                 )}
                                 <p className="meta">Listed: {new Date(s.createdAt).toLocaleString()}</p>
                             </div>
+                            {s.status === 'listed' && (
+                                <div className="surplus-card-footer">
+                                    <div style={{ display: 'flex', gap: 8 }}>
+                                        <button className="btn-ghost btn-sm" onClick={() => startEdit(s)}><FiEdit2 /> Edit</button>
+                                        <button className="btn-danger btn-sm" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '7px 14px', borderRadius: 8, fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer' }} onClick={() => deleteListing(s._id)}><FiTrash2 /> Delete</button>
+                                    </div>
+                                </div>
+                            )}
                             {s.status === 'matched' && s.matchedNgoId && (
                                 <div className="surplus-card-footer">
                                     <p>🤝 Matched with: <strong>{s.matchedNgoId.organization || s.matchedNgoId.name}</strong> ({s.matchedNgoDistance} km away)</p>
@@ -290,6 +457,23 @@ export default function SurplusPage() {
                             {s.status === 'pending' && (
                                 <div className="surplus-card-footer">
                                     <p style={{ color: '#f59e0b' }}>⏳ Awaiting NGO selection — no NGO matched yet</p>
+                                </div>
+                            )}
+                            {s.status === 'biogas_redirected' && (
+                                <div className="surplus-card-footer" style={{ background: '#fffbeb', borderTop: '1px solid #fcd34d' }}>
+                                    <p style={{ color: '#d97706', display: 'flex', alignItems: 'center', gap: 6 }}>
+                                        <FiZap /> Redirected to Biogas Plant for sustainable energy conversion
+                                    </p>
+                                    {s.biogasRedirectReason && (
+                                        <p style={{ fontSize: '0.78rem', color: '#92400e', margin: '4px 0 0' }}>{s.biogasRedirectReason}</p>
+                                    )}
+                                </div>
+                            )}
+                            {s.status === 'listed' && ['unsafe', 'spoiled'].includes(s.safetyStatus) && (
+                                <div className="surplus-card-footer">
+                                    <button className="btn-primary btn-sm" onClick={() => autoRedirectBiogas(s._id)} style={{ background: '#d97706', borderColor: '#d97706' }}>
+                                        <FiZap /> Redirect to Nearest Biogas Plant
+                                    </button>
                                 </div>
                             )}
                         </div>

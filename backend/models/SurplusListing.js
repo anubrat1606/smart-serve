@@ -65,8 +65,21 @@ const surplusListingSchema = new mongoose.Schema({
     },
     status: {
         type: String,
-        enum: ['listed', 'matched', 'pickup_confirmed', 'on_the_way', 'collected', 'delivered', 'expired', 'composted'],
+        enum: ['listed', 'matched', 'pickup_confirmed', 'on_the_way', 'collected', 'delivered', 'expired', 'composted', 'biogas_redirected'],
         default: 'listed',
+    },
+    biogasPlantId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'BiogasPlant',
+        default: null,
+    },
+    biogasRedirectReason: {
+        type: String,
+        default: null,
+    },
+    biogasRedirectedAt: {
+        type: Date,
+        default: null,
     },
     photoProofUrl: {
         type: String,

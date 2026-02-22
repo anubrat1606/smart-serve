@@ -15,6 +15,8 @@ import NgoPickups from './pages/NgoPickups';
 import AdminDashboard from './pages/AdminDashboard';
 import LandingPage from './pages/LandingPage';
 import MapView from './pages/MapView';
+import GovernmentDashboard from './pages/GovernmentDashboard';
+import GovernmentReports from './pages/GovernmentReports';
 
 function AppRoutes() {
   const { user, loading } = useAuth();
@@ -46,6 +48,10 @@ function AppRoutes() {
         <Route path="/admin" element={<ProtectedRoute roles={['admin']}><AdminDashboard /></ProtectedRoute>} />
         <Route path="/admin/users" element={<ProtectedRoute roles={['admin']}><AdminDashboard /></ProtectedRoute>} />
         <Route path="/admin/surplus" element={<ProtectedRoute roles={['admin']}><AdminDashboard /></ProtectedRoute>} />
+
+        {/* Government routes */}
+        <Route path="/government" element={<ProtectedRoute roles={['government', 'admin']}><GovernmentDashboard /></ProtectedRoute>} />
+        <Route path="/government/reports" element={<ProtectedRoute roles={['government', 'admin']}><GovernmentReports /></ProtectedRoute>} />
 
         {/* Shared routes */}
         <Route path="/map" element={<MapView />} />

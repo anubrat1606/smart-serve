@@ -37,3 +37,6 @@ backend/uploads/*
 
 # Gemini agent artifacts
 .gemini/
+
+# Firebase
+.firebase/

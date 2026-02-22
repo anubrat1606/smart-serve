@@ -1,0 +1,18 @@
+{
+  "rules": {
+    "orders": {
+      ".read": true,
+      ".write": true,
+      "$orderId": {
+        ".indexOn": ["status", "createdAt", "updatedAt", "kitchenId", "safetyStatus"]
+      }
+    },
+    "biogas_redirections": {
+      ".read": true,
+      ".write": true,
+      "$redirectionId": {
+        ".indexOn": ["timestamp", "plantId", "safetyStatus"]
+      }
+    }
+  }
+}

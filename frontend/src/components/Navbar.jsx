@@ -53,6 +53,11 @@ export default function Navbar() {
                                     <Link to="/admin/surplus" className="nav-link" onClick={() => setMobileOpen(false)}>Surplus</Link>
                                 </>
                             )}
+                            {user.role === 'government' && (
+                                <>
+                                    <Link to="/government/reports" className="nav-link" onClick={() => setMobileOpen(false)}>Reports</Link>
+                                </>
+                            )}
                             <div className="nav-user">
                                 <NotificationBell />
                                 <span className="nav-user-name">{user.name}</span>

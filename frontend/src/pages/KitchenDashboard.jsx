@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import api from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { FiClipboard, FiPackage, FiBarChart2, FiTrendingDown, FiDollarSign } from 'react-icons/fi';
+import LiveOrdersTable from '../components/LiveOrdersTable';
 
 export default function KitchenDashboard() {
     const { user } = useAuth();
@@ -101,7 +102,7 @@ export default function KitchenDashboard() {
                         {recentSurplus.map(s => (
                             <div key={s._id} className="surplus-card">
                                 <div className="surplus-card-header">
-                                    <span className={`safety-badge safety-${s.safetyStatus}`}>{s.safetyStatus}</span>
+                                    <span className={`safety-badge safety-${s.safetyStatus}`}>{s.classificationDetails?.label || s.safetyStatus}</span>
                                     <span className={`status-badge status-${s.status}`}>{s.status.replace(/_/g, ' ')}</span>
                                 </div>
                                 <div className="surplus-card-body">
@@ -124,6 +125,9 @@ export default function KitchenDashboard() {
                     </div>
                 </Link>
             </div>
+
+            {/* Live Tracking Table */}
+            <LiveOrdersTable role="kitchen" />
         </div>
     );
 }

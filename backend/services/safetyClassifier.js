@@ -52,15 +52,15 @@ const STORAGE_MULTIPLIERS = {
 const DESTINATIONS = {
     safe: 'human_ngo',
     urgent: 'urgent_same_day',
-    unsafe: 'animal_shelter',
-    spoiled: 'compost',
+    unsafe: 'biogas_plant',
+    spoiled: 'biogas_plant',
 };
 
 const LABELS = {
     safe: 'Safe & Fresh',
     urgent: 'Limited Shelf Life — Urgent Same-Day',
-    unsafe: 'Unsafe for Humans — Animal Shelter Only',
-    spoiled: 'Not Salvageable — Compost Only',
+    unsafe: 'Unsafe for Humans — Redirect to Biogas Plant',
+    spoiled: 'Not Salvageable — Redirect to Biogas Plant',
 };
 
 /**
@@ -205,13 +205,13 @@ function classifySurplus(foodItems) {
     }
 
     const overall = worstClassification || {
-        status: 'safe',
-        label: LABELS.safe,
-        destination: DESTINATIONS.safe,
+        status: 'urgent',
+        label: 'Unknown — No Items',
+        destination: DESTINATIONS.urgent,
         hoursElapsed: 0,
-        safetyScore: 1.0,
-        confidence: 100,
-        probabilities: { safe: 100, urgent: 0, unsafe: 0, spoiled: 0 },
+        safetyScore: 0.5,
+        confidence: 0,
+        probabilities: { safe: 0, urgent: 100, unsafe: 0, spoiled: 0 },
         reason: 'No items to classify',
     };
 

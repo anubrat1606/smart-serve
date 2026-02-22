@@ -4,12 +4,16 @@ const dotenv = require('dotenv');
 const path = require('path');
 const http = require('http');
 const connectDB = require('./config/db');
+const { initFirebase } = require('./config/firebase');
 
 // Load env vars
 dotenv.config();
 
 // Connect to database
 connectDB();
+
+// Initialize Firebase
+initFirebase();
 
 const { Server } = require('socket.io');
 
@@ -20,8 +24,15 @@ const server = http.createServer(app);
 const io = new Server(server, {
     cors: {
         origin: function (origin, callback) {
-            if (!origin || process.env.NODE_ENV !== 'production') callback(null, true);
-            else callback(null, [process.env.FRONTEND_URL || 'http://localhost:5173']);
+            const allowedOrigins = [
+                'http://localhost:5173',
+                'http://127.0.0.1:5173',
+                'https://smartserve-nmims.web.app',
+                'https://smartserve-nmims.firebaseapp.com',
+                process.env.FRONTEND_URL,
+            ].filter(Boolean);
+            if (!origin || allowedOrigins.includes(origin) || process.env.NODE_ENV !== 'production') callback(null, true);
+            else callback(null, allowedOrigins);
         },
         credentials: true,
     },
@@ -37,6 +48,8 @@ app.use(cors({
             process.env.FRONTEND_URL || 'http://localhost:5173',
             'http://localhost:5173',
             'http://127.0.0.1:5173',
+            'https://smartserve-nmims.web.app',
+            'https://smartserve-nmims.firebaseapp.com',
         ];
         if (!origin || allowedOrigins.includes(origin) || process.env.NODE_ENV !== 'production') {
             callback(null, true);
@@ -58,9 +71,11 @@ app.use('/api/kitchen', require('./routes/kitchen'));
 app.use('/api/ngo', require('./routes/ngo'));
 app.use('/api/analytics', require('./routes/analytics'));
 app.use('/api/admin', require('./routes/admin'));
+app.use('/api/government', require('./routes/government'));
 app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/tracking', require('./routes/tracking'));
 app.use('/api/export', require('./routes/export'));
+app.use('/api/biogas', require('./routes/biogas'));
 
 // Health check
 app.get('/api/health', (req, res) => {
@@ -96,6 +111,10 @@ io.on('connection', (socket) => {
 
     socket.on('leave-pickup', (pickupId) => {
         socket.leave(`pickup-${pickupId}`);
+    });
+
+    socket.on('join-tracking', () => {
+        socket.join('tracking');
     });
 
     socket.on('disconnect', () => {

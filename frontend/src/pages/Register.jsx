@@ -142,6 +142,7 @@ export default function Register() {
                         {[
                             { key: 'kitchen', label: '👨‍🍳 Kitchen', desc: 'Log food & donate surplus' },
                             { key: 'ngo', label: '🤝 NGO', desc: 'Collect & distribute food' },
+                            { key: 'government', label: '🏛️ Government', desc: 'Monitor & oversight' },
                         ].map(r => (
                             <button
                                 type="button"

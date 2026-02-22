@@ -3,6 +3,7 @@ import api from '../utils/api';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { FiPackage, FiTruck, FiCheckCircle, FiMapPin, FiClock } from 'react-icons/fi';
+import LiveOrdersTable from '../components/LiveOrdersTable';
 
 export default function NgoDashboard() {
     const { user } = useAuth();
@@ -139,6 +140,9 @@ export default function NgoDashboard() {
                     </div>
                 )}
             </div>
+
+            {/* Live Tracking Table */}
+            <LiveOrdersTable role="ngo" />
         </div>
     );
 }

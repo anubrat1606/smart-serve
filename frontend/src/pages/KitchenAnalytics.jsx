@@ -1,10 +1,15 @@
 import { useState, useEffect } from 'react';
 import api from '../utils/api';
-import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
-import { FiTrendingDown, FiTrendingUp, FiDollarSign, FiPieChart, FiCpu, FiCalendar, FiDownload } from 'react-icons/fi';
+import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts';
+import { FiTrendingDown, FiTrendingUp, FiDollarSign, FiPieChart, FiCpu, FiCalendar, FiDownload, FiCheckCircle, FiPackage } from 'react-icons/fi';
 
-const COLORS = ['#22c55e', '#f59e0b', '#ef4444', '#6b7280'];
+const COLORS = ['#22c55e', '#f59e0b', '#ef4444', '#6b7280', '#3b82f6', '#8b5cf6', '#06b6d4', '#ec4899', '#14b8a6'];
 const PRIORITY_COLORS = { high: '#ef4444', medium: '#f59e0b', low: '#3b82f6' };
+const MEAL_COLORS = { breakfast: '#f59e0b', lunch: '#3b82f6', dinner: '#8b5cf6', snack: '#06b6d4' };
+const FOOD_TYPE_LABELS = {
+    cooked_veg: 'Cooked Veg', cooked_nonveg: 'Cooked Non-Veg', raw_veg: 'Raw Veg', raw_nonveg: 'Raw Non-Veg',
+    dairy: 'Dairy', bakery: 'Bakery', fruits: 'Fruits', beverages: 'Beverages', other: 'Other',
+};
 
 export default function KitchenAnalytics() {
     const [data, setData] = useState(null);
@@ -31,7 +36,7 @@ export default function KitchenAnalytics() {
     if (loading) return <div className="loading-screen"><div className="spinner"></div></div>;
     if (!data) return <div className="empty-state card"><p>No analytics data available yet. Start logging food daily!</p></div>;
 
-    const { overview, dailyTrend, surplusStats, suggestions } = data;
+    const { overview, dailyTrend, surplusStats, mealTypeBreakdown, topWastedItems, surplusConversion, foodTypeDistribution, suggestions } = data;
 
     const trendData = dailyTrend.map(d => ({
         date: new Date(d.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }),
@@ -43,6 +48,24 @@ export default function KitchenAnalytics() {
         name: s._id || 'Unknown',
         value: s.count,
     }));
+
+    const mealChartData = (mealTypeBreakdown || []).map(m => ({
+        name: m.mealType.charAt(0).toUpperCase() + m.mealType.slice(1),
+        waste: m.wastePercent,
+        costLoss: m.costLoss,
+        logs: m.count,
+    }));
+
+    const foodTypePieData = (foodTypeDistribution || []).map(f => ({
+        name: FOOD_TYPE_LABELS[f._id] || f._id || 'Other',
+        value: Math.round(f.totalKg * 10) / 10,
+        count: f.count,
+    }));
+
+    const conversionPieData = surplusConversion ? Object.entries(surplusConversion.byStatus || {}).map(([status, data]) => ({
+        name: status.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()),
+        value: data.count,
+    })) : [];
 
     return (
         <div className="dashboard">
@@ -95,6 +118,48 @@ export default function KitchenAnalytics() {
                 </div>
             </div>
 
+            {/* Surplus Conversion Rate */}
+            {surplusConversion && surplusConversion.total > 0 && (
+                <div className="card">
+                    <h2 className="card-title"><FiCheckCircle style={{ verticalAlign: 'middle' }} /> Surplus → Donation Conversion</h2>
+                    <p className="card-subtitle">What percentage of surplus food was successfully delivered to beneficiaries</p>
+                    <div className="stats-grid" style={{ marginBottom: 16 }}>
+                        <div className="stat-card stat-card-blue">
+                            <div className="stat-icon"><FiPackage /></div>
+                            <div className="stat-info">
+                                <span className="stat-value">{surplusConversion.total}</span>
+                                <span className="stat-label">Total Surplus</span>
+                            </div>
+                        </div>
+                        <div className="stat-card stat-card-green">
+                            <div className="stat-icon">✅</div>
+                            <div className="stat-info">
+                                <span className="stat-value">{surplusConversion.delivered}</span>
+                                <span className="stat-label">Delivered</span>
+                            </div>
+                        </div>
+                        <div className="stat-card" style={{ background: surplusConversion.conversionRate >= 50 ? 'var(--accent-green-light)' : 'var(--accent-orange-light)', border: '1px solid var(--border-color)', borderRadius: 'var(--border-radius)', padding: 20, display: 'flex', alignItems: 'center', gap: 14 }}>
+                            <div className="stat-icon" style={{ background: 'rgba(255,255,255,0.7)' }}>📈</div>
+                            <div className="stat-info">
+                                <span className="stat-value">{surplusConversion.conversionRate}%</span>
+                                <span className="stat-label">Conversion Rate</span>
+                            </div>
+                        </div>
+                    </div>
+                    {conversionPieData.length > 0 && (
+                        <ResponsiveContainer width="100%" height={220}>
+                            <PieChart>
+                                <Pie data={conversionPieData} cx="50%" cy="50%" outerRadius={80} label={({ name, value }) => `${name}: ${value}`} dataKey="value">
+                                    {conversionPieData.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
+                                </Pie>
+                                <Tooltip />
+                                <Legend />
+                            </PieChart>
+                        </ResponsiveContainer>
+                    )}
+                </div>
+            )}
+
             {/* Carbon Impact Widget */}
             {carbon && (
                 <div className="card">
@@ -117,6 +182,79 @@ export default function KitchenAnalytics() {
                             <span className="stat-value">{carbon.totalMealsProvided}</span>
                             <span className="stat-label">Meals Provided</span>
                         </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Meal-Type Breakdown Chart */}
+            {mealChartData.length > 0 && (
+                <div className="card">
+                    <h2 className="card-title">🍽️ Waste by Meal Type</h2>
+                    <p className="card-subtitle">Compare waste % across different meals</p>
+                    <div className="chart-container">
+                        <ResponsiveContainer width="100%" height={300}>
+                            <BarChart data={mealChartData}>
+                                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                                <XAxis dataKey="name" stroke="#94a3b8" fontSize={12} />
+                                <YAxis stroke="#94a3b8" fontSize={12} />
+                                <Tooltip contentStyle={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '8px', color: '#0f172a' }} />
+                                <Bar dataKey="waste" name="Waste %" radius={[4, 4, 0, 0]}>
+                                    {mealChartData.map((entry, i) => (
+                                        <Cell key={i} fill={MEAL_COLORS[entry.name.toLowerCase()] || COLORS[i]} />
+                                    ))}
+                                </Bar>
+                            </BarChart>
+                        </ResponsiveContainer>
+                    </div>
+                    <div className="table-responsive" style={{ marginTop: 16 }}>
+                        <table className="data-table">
+                            <thead>
+                                <tr><th>Meal</th><th>Logs</th><th>Cooked (kg)</th><th>Leftover (kg)</th><th>Waste %</th><th>Cost Loss</th></tr>
+                            </thead>
+                            <tbody>
+                                {mealChartData.map((m, i) => {
+                                    const raw = mealTypeBreakdown[i];
+                                    return (
+                                        <tr key={m.name}>
+                                            <td><strong>{m.name}</strong></td>
+                                            <td>{m.logs}</td>
+                                            <td>{raw?.totalCooked}</td>
+                                            <td>{raw?.totalLeftover}</td>
+                                            <td style={{ color: m.waste > 25 ? '#ef4444' : m.waste > 15 ? '#f59e0b' : '#16a34a', fontWeight: 700 }}>{m.waste}%</td>
+                                            <td>₹{m.costLoss}</td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            )}
+
+            {/* Top Wasted Items */}
+            {topWastedItems && topWastedItems.length > 0 && (
+                <div className="card">
+                    <h2 className="card-title">🏆 Top Wasted Items</h2>
+                    <p className="card-subtitle">Items producing the most waste — focus your reduction efforts here</p>
+                    <div className="table-responsive">
+                        <table className="data-table">
+                            <thead>
+                                <tr><th>#</th><th>Item</th><th>Cooked</th><th>Wasted</th><th>Waste %</th><th>Cost Loss</th><th>Times Logged</th></tr>
+                            </thead>
+                            <tbody>
+                                {topWastedItems.map((item, i) => (
+                                    <tr key={i}>
+                                        <td style={{ fontWeight: 800, color: i < 3 ? '#ef4444' : '#64748b' }}>{i + 1}</td>
+                                        <td><strong>{item.name}</strong></td>
+                                        <td>{item.totalCooked} kg</td>
+                                        <td style={{ color: '#ef4444', fontWeight: 600 }}>{item.totalLeftover} kg</td>
+                                        <td style={{ color: item.wastePercent > 25 ? '#ef4444' : item.wastePercent > 15 ? '#f59e0b' : '#16a34a', fontWeight: 700 }}>{item.wastePercent}%</td>
+                                        <td>₹{item.totalCostLoss}</td>
+                                        <td>{item.occurrences}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
                     </div>
                 </div>
             )}
@@ -158,6 +296,25 @@ export default function KitchenAnalytics() {
                                 <Tooltip contentStyle={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '8px', color: '#0f172a' }} />
                                 <Bar dataKey="costLoss" fill="#ef4444" radius={[4, 4, 0, 0]} name="Cost Loss (₹)" />
                             </BarChart>
+                        </ResponsiveContainer>
+                    </div>
+                </div>
+            )}
+
+            {/* Food Type Distribution */}
+            {foodTypePieData.length > 0 && (
+                <div className="card">
+                    <h2 className="card-title">🥗 Surplus by Food Type</h2>
+                    <p className="card-subtitle">Distribution of surplus food across categories</p>
+                    <div className="chart-container" style={{ display: 'flex', justifyContent: 'center' }}>
+                        <ResponsiveContainer width="100%" height={300}>
+                            <PieChart>
+                                <Pie data={foodTypePieData} cx="50%" cy="50%" outerRadius={100} label={({ name, value }) => `${name}: ${value}kg`} dataKey="value">
+                                    {foodTypePieData.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
+                                </Pie>
+                                <Tooltip />
+                                <Legend />
+                            </PieChart>
                         </ResponsiveContainer>
                     </div>
                 </div>

@@ -1,4 +1,11 @@
-const express = require('express');\nconst multer = require('multer');\nconst path = require('path');\nconst SurplusListing = require('../models/SurplusListing');\nconst Pickup = require('../models/Pickup');\nconst User = require('../models/User');\nconst { protect, authorize } = require('../middleware/auth');\nconst { updateOrderStatusInFirebase } = require('../config/firebase');
+const express = require('express');
+const multer = require('multer');
+const path = require('path');
+const SurplusListing = require('../models/SurplusListing');
+const Pickup = require('../models/Pickup');
+const User = require('../models/User');
+const { protect, authorize } = require('../middleware/auth');
+const { updateOrderStatusInFirebase } = require('../config/firebase');
 
 const router = express.Router();
 

@@ -76,6 +76,7 @@ app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/tracking', require('./routes/tracking'));
 app.use('/api/export', require('./routes/export'));
 app.use('/api/biogas', require('./routes/biogas'));
+app.use('/api/esg', require('./routes/esg'));
 
 // Health check
 app.get('/api/health', (req, res) => {

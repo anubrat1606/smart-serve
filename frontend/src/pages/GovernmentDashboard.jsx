@@ -46,7 +46,14 @@ export default function GovernmentDashboard() {
                     <h1>🏛️ Government Dashboard</h1>
                     <p className="subtitle">Platform-wide food redistribution oversight & compliance monitoring</p>
                 </div>
-                <Link to="/government/reports" className="btn-primary"><FiBarChart2 /> Detailed Reports</Link>
+                <div style={{ display: 'flex', gap: 12 }}>
+                    <Link to="/government/esg" className="btn-primary" style={{ background: '#16a34a' }}>
+                        🌍 ESG Dashboard
+                    </Link>
+                    <Link to="/government/reports" className="btn-primary">
+                        <FiBarChart2 /> Generate Reports
+                    </Link>
+                </div>
             </div>
 
             {/* Impact Cards */}

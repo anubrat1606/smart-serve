@@ -55,6 +55,7 @@ export default function Navbar() {
                             )}
                             {user.role === 'government' && (
                                 <>
+                                    <Link to="/government/esg" className="nav-link" onClick={() => setMobileOpen(false)}>ESG Dashboard</Link>
                                     <Link to="/government/reports" className="nav-link" onClick={() => setMobileOpen(false)}>Reports</Link>
                                 </>
                             )}

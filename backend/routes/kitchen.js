@@ -9,6 +9,7 @@ const { matchSurplusToNGO } = require('../services/ngoMatcher');
 const { findNearbyNGOs } = require('../services/ngoMatcher');
 const { generateSuggestions } = require('../services/smartSuggestions');
 const { syncOrderToFirebase, updateOrderStatusInFirebase, syncBiogasRedirect } = require('../config/firebase');
+const { logFoodLogCreate, extractMetadata } = require('../middleware/auditLogger');
 
 const router = express.Router();
 
@@ -78,15 +79,103 @@ router.delete('/menu-template/:id', async (req, res) => {
 // @route   POST /api/kitchen/food-log
 // @desc    Create a daily food log + auto-create surplus from leftovers
 router.post('/food-log', async (req, res) => {
+    const startTime = Date.now();
+    
     try {
         const { date, mealType, items, notes } = req.body;
+        
+        // Validate required fields
+        if (!mealType) {
+            return res.status(400).json({ 
+                success: false, 
+                message: 'Meal period is required',
+                responseTime: Date.now() - startTime
+            });
+        }
+        
+        if (!items || !Array.isArray(items) || items.length === 0) {
+            return res.status(400).json({ 
+                success: false, 
+                message: 'At least one food item is required',
+                responseTime: Date.now() - startTime
+            });
+        }
+        
+        // Validate each item
+        for (let i = 0; i < items.length; i++) {
+            const item = items[i];
+            
+            if (!item.name || item.name.trim().length === 0) {
+                return res.status(400).json({ 
+                    success: false, 
+                    message: `Food type must be a non-empty string (item ${i + 1})`,
+                    responseTime: Date.now() - startTime
+                });
+            }
+            
+            if (typeof item.quantityCooked !== 'number' || item.quantityCooked <= 0) {
+                return res.status(400).json({ 
+                    success: false, 
+                    message: `Quantity produced must be a positive number (item ${i + 1}: ${item.name})`,
+                    responseTime: Date.now() - startTime
+                });
+            }
+            
+            if (typeof item.quantityLeftover !== 'number' || item.quantityLeftover < 0) {
+                return res.status(400).json({ 
+                    success: false, 
+                    message: `Quantity leftover must be non-negative (item ${i + 1}: ${item.name})`,
+                    responseTime: Date.now() - startTime
+                });
+            }
+            
+            if (item.quantityLeftover > item.quantityCooked) {
+                return res.status(400).json({ 
+                    success: false, 
+                    message: `Quantity leftover cannot exceed quantity produced (item ${i + 1}: ${item.name})`,
+                    responseTime: Date.now() - startTime
+                });
+            }
+        }
+        
+        // Validate date
+        const logDate = date ? new Date(date) : new Date();
+        if (isNaN(logDate.getTime())) {
+            return res.status(400).json({ 
+                success: false, 
+                message: 'Timestamp must be a valid date',
+                responseTime: Date.now() - startTime
+            });
+        }
+        
+        if (logDate > new Date()) {
+            return res.status(400).json({ 
+                success: false, 
+                message: 'Timestamp cannot be in the future',
+                responseTime: Date.now() - startTime
+            });
+        }
+        
+        // Validate mealType
+        const validMealTypes = ['breakfast', 'lunch', 'dinner', 'snack'];
+        if (!validMealTypes.includes(mealType)) {
+            return res.status(400).json({ 
+                success: false, 
+                message: 'Meal period must be one of: breakfast, lunch, dinner, snack',
+                responseTime: Date.now() - startTime
+            });
+        }
+        
         const log = await FoodLog.create({
             kitchenId: req.user._id,
-            date: date || new Date(),
+            date: logDate,
             mealType,
             items,
             notes,
         });
+
+        // Create audit log entry for FoodLog creation (Requirements 16.1, 16.2)
+        await logFoodLogCreate(log, req.user, extractMetadata(req));
 
         // Auto-create surplus from items with leftover > 0
         const leftoverItems = items.filter(i => (parseFloat(i.quantityLeftover) || 0) > 0);
@@ -146,9 +235,31 @@ router.post('/food-log', async (req, res) => {
             };
         }
 
-        res.status(201).json({ success: true, data: log, surplus: surplusResult });
+        const responseTime = Date.now() - startTime;
+        res.status(201).json({ 
+            success: true, 
+            data: log, 
+            surplus: surplusResult,
+            responseTime 
+        });
     } catch (error) {
-        res.status(500).json({ success: false, message: error.message });
+        const responseTime = Date.now() - startTime;
+        
+        // Handle Mongoose validation errors
+        if (error.name === 'ValidationError') {
+            const messages = Object.values(error.errors).map(err => err.message);
+            return res.status(400).json({ 
+                success: false, 
+                message: messages.join('; '),
+                responseTime
+            });
+        }
+        
+        res.status(500).json({ 
+            success: false, 
+            message: error.message,
+            responseTime
+        });
     }
 });
 
@@ -172,6 +283,86 @@ router.get('/food-logs', async (req, res) => {
             data: logs,
             pagination: { page, limit, total, pages: Math.ceil(total / limit) },
         });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// @route   PUT /api/kitchen/food-log/:id
+// @desc    Update a food log entry
+router.put('/food-log/:id', async (req, res) => {
+    try {
+        const { logFoodLogUpdate, extractMetadata } = require('../middleware/auditLogger');
+        
+        // Find the existing log
+        const existingLog = await FoodLog.findOne({ 
+            _id: req.params.id, 
+            kitchenId: req.user._id 
+        });
+        
+        if (!existingLog) {
+            return res.status(404).json({ 
+                success: false, 
+                message: 'Food log not found' 
+            });
+        }
+        
+        // Store the before state
+        const beforeState = existingLog.toObject();
+        
+        // Update the log
+        const { date, mealType, items, notes } = req.body;
+        const updateData = {};
+        
+        if (date) updateData.date = new Date(date);
+        if (mealType) updateData.mealType = mealType;
+        if (items) updateData.items = items;
+        if (notes !== undefined) updateData.notes = notes;
+        
+        const updatedLog = await FoodLog.findOneAndUpdate(
+            { _id: req.params.id, kitchenId: req.user._id },
+            updateData,
+            { new: true, runValidators: true }
+        );
+        
+        // Create audit log entry for FoodLog update (Requirements 16.1, 16.2)
+        await logFoodLogUpdate(beforeState, updatedLog.toObject(), req.user, extractMetadata(req));
+        
+        res.json({ success: true, data: updatedLog });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// @route   DELETE /api/kitchen/food-log/:id
+// @desc    Delete a food log entry
+router.delete('/food-log/:id', async (req, res) => {
+    try {
+        const { logFoodLogDelete, extractMetadata } = require('../middleware/auditLogger');
+        
+        // Find the log to delete
+        const log = await FoodLog.findOne({ 
+            _id: req.params.id, 
+            kitchenId: req.user._id 
+        });
+        
+        if (!log) {
+            return res.status(404).json({ 
+                success: false, 
+                message: 'Food log not found' 
+            });
+        }
+        
+        // Store the state before deletion
+        const beforeState = log.toObject();
+        
+        // Delete the log
+        await FoodLog.findByIdAndDelete(req.params.id);
+        
+        // Create audit log entry for FoodLog deletion (Requirements 16.1, 16.2)
+        await logFoodLogDelete({ ...beforeState, _id: req.params.id }, req.user, extractMetadata(req));
+        
+        res.json({ success: true, message: 'Food log deleted' });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }

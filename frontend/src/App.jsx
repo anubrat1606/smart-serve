@@ -17,6 +17,8 @@ import LandingPage from './pages/LandingPage';
 import MapView from './pages/MapView';
 import GovernmentDashboard from './pages/GovernmentDashboard';
 import GovernmentReports from './pages/GovernmentReports';
+import ESGDashboard from './pages/ESGDashboard';
+import ESGReportGenerator from './pages/ESGReportGenerator';
 
 function AppRoutes() {
   const { user, loading } = useAuth();
@@ -51,7 +53,9 @@ function AppRoutes() {
 
         {/* Government routes */}
         <Route path="/government" element={<ProtectedRoute roles={['government', 'admin']}><GovernmentDashboard /></ProtectedRoute>} />
-        <Route path="/government/reports" element={<ProtectedRoute roles={['government', 'admin']}><GovernmentReports /></ProtectedRoute>} />
+        <Route path="/government/esg" element={<ProtectedRoute roles={['government', 'admin']}><ESGDashboard /></ProtectedRoute>} />
+        <Route path="/government/reports" element={<ProtectedRoute roles={['government', 'admin']}><ESGReportGenerator /></ProtectedRoute>} />
+        <Route path="/government/reports-old" element={<ProtectedRoute roles={['government', 'admin']}><GovernmentReports /></ProtectedRoute>} />
 
         {/* Shared routes */}
         <Route path="/map" element={<MapView />} />

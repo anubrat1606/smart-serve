@@ -63,7 +63,7 @@ async function createDemoKitchens() {
     
     const kitchens = [];
     
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 50; i++) {
         const region = REGIONS[i % REGIONS.length];
         const institutionType = INSTITUTION_TYPES[i % INSTITUTION_TYPES.length];
         
@@ -72,7 +72,7 @@ async function createDemoKitchens() {
             email: `kitchen${i + 1}@demo.com`,
             password: 'demo123', // Will be hashed by pre-save hook
             role: 'kitchen',
-            organization: `${institutionType} ${i + 1}`,
+            organization: `${region} ${institutionType} ${i + 1}`,
             address: {
                 street: `${randomBetween(1, 999)} Main Street`,
                 city: region === 'Maharashtra' ? 'Mumbai' : region === 'Delhi' ? 'New Delhi' : region === 'Karnataka' ? 'Bangalore' : region === 'Tamil Nadu' ? 'Chennai' : 'Ahmedabad',
@@ -95,8 +95,8 @@ async function createDemoKitchens() {
     const existingCount = await User.countDocuments({ role: 'kitchen', email: /kitchen.*@demo\.com/ });
     
     if (existingCount > 0) {
-        console.log(`⚠️  Found ${existingCount} existing demo kitchens, skipping creation`);
-        return await User.find({ role: 'kitchen', email: /kitchen.*@demo\.com/ }).lean();
+        console.log(`⚠️  Found ${existingCount} existing demo kitchens, deleting them first...`);
+        await User.deleteMany({ role: 'kitchen', email: /kitchen.*@demo\.com/ });
     }
     
     const created = await User.insertMany(kitchens);
@@ -113,15 +113,15 @@ async function createDemoNGOs() {
     
     const ngos = [];
     
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 25; i++) {
         const region = REGIONS[i % REGIONS.length];
         
         const ngo = {
-            name: `Food Relief NGO ${i + 1}`,
+            name: `${region} Food Relief NGO ${i + 1}`,
             email: `ngo${i + 1}@demo.com`,
             password: 'demo123',
             role: 'ngo',
-            organization: `Relief Organization ${i + 1}`,
+            organization: `${region} Relief Organization ${i + 1}`,
             address: {
                 street: `${randomBetween(1, 999)} Relief Road`,
                 city: region === 'Maharashtra' ? 'Mumbai' : region === 'Delhi' ? 'New Delhi' : region === 'Karnataka' ? 'Bangalore' : region === 'Tamil Nadu' ? 'Chennai' : 'Ahmedabad',
@@ -143,8 +143,8 @@ async function createDemoNGOs() {
     const existingCount = await User.countDocuments({ role: 'ngo', email: /ngo.*@demo\.com/ });
     
     if (existingCount > 0) {
-        console.log(`⚠️  Found ${existingCount} existing demo NGOs, skipping creation`);
-        return await User.find({ role: 'ngo', email: /ngo.*@demo\.com/ }).lean();
+        console.log(`⚠️  Found ${existingCount} existing demo NGOs, deleting them first...`);
+        await User.deleteMany({ role: 'ngo', email: /ngo.*@demo\.com/ });
     }
     
     const created = await User.insertMany(ngos);
@@ -162,13 +162,13 @@ async function createDemoFoodLogs(kitchens) {
     const foodLogs = [];
     const emissionFactors = await EmissionFactor.find().lean();
     
-    // Create 200 food logs over the last 90 days
-    for (let i = 0; i < 200; i++) {
+    // Create 500 food logs over the last 90 days for substantial data
+    for (let i = 0; i < 500; i++) {
         const kitchen = kitchens[i % kitchens.length];
         const date = randomDate(90);
         
-        // Generate random food items
-        const numItems = randomBetween(3, 6);
+        // Generate random food items with realistic quantities
+        const numItems = randomBetween(4, 8);
         const items = [];
         let totalPrepared = 0;
         let totalLeftover = 0;
@@ -176,8 +176,11 @@ async function createDemoFoodLogs(kitchens) {
         
         for (let j = 0; j < numItems; j++) {
             const food = FOOD_CATEGORIES[j % FOOD_CATEGORIES.length];
-            const prepared = randomBetween(10, 50);
-            const leftover = randomBetween(2, Math.floor(prepared * 0.3));
+            // Larger, more realistic quantities (20-100 kg per item)
+            const prepared = randomBetween(20, 100);
+            // Leftover between 5-25% of prepared
+            const leftoverPercent = randomBetween(5, 25) / 100;
+            const leftover = Math.floor(prepared * leftoverPercent);
             
             totalPrepared += prepared;
             totalLeftover += leftover;
@@ -203,7 +206,7 @@ async function createDemoFoodLogs(kitchens) {
             wastePercentage: Math.round(wastePercentage * 100) / 100,
             carbonImpact: Math.round(carbonImpact * 100) / 100,
             emissionFactor: Math.round((carbonImpact / totalLeftover) * 100) / 100,
-            flaggedForReview: wastePercentage > 25,
+            flaggedForReview: wastePercentage > 20,
             createdAt: date,
             updatedAt: date
         };
@@ -306,8 +309,8 @@ async function createDemoAuditLogs(kitchens) {
     const actions = ['create', 'update', 'delete', 'export'];
     const entityTypes = ['FoodLog', 'Pickup', 'User', 'ESGReport', 'SurplusListing'];
     
-    // Create 100 audit logs
-    for (let i = 0; i < 100; i++) {
+    // Create 250 audit logs for better governance metrics
+    for (let i = 0; i < 250; i++) {
         const kitchen = kitchens[i % kitchens.length];
         const date = randomDate(90);
         

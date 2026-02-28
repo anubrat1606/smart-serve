@@ -29,12 +29,24 @@ export default function ESGReportGenerator() {
                 }
             };
 
-            const response = await api.post('/esg/reports/generate', payload);
+            // Add timeout for report generation
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 90000); // 90 second timeout
+
+            const response = await api.post('/esg/reports/generate', payload, {
+                signal: controller.signal
+            });
+            clearTimeout(timeoutId);
+            
             setGeneratedReport(response.data.data);
             toast.success('Report generated successfully!');
         } catch (error) {
             console.error('Error generating report:', error);
-            toast.error(error.response?.data?.message || 'Failed to generate report');
+            if (error.name === 'AbortError') {
+                toast.error('Request timed out. The server may be waking up. Please try again.');
+            } else {
+                toast.error(error.response?.data?.message || 'Failed to generate report');
+            }
         } finally {
             setGenerating(false);
         }

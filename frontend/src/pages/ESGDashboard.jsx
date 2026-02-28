@@ -28,10 +28,25 @@ export default function ESGDashboard() {
             if (filters.startDate) params.startDate = filters.startDate;
             if (filters.endDate) params.endDate = filters.endDate;
 
-            const response = await api.get('/esg/dashboard', { params });
+            // Add timeout to prevent infinite loading
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 60000); // 60 second timeout
+
+            const response = await api.get('/esg/dashboard', { 
+                params,
+                signal: controller.signal 
+            });
+            clearTimeout(timeoutId);
+            
             setMetrics(response.data.data);
         } catch (error) {
             console.error('Error fetching ESG metrics:', error);
+            if (error.name === 'AbortError') {
+                alert('Request timed out. The server may be waking up (Render free tier). Please try again in a moment.');
+            } else if (error.response?.status === 500) {
+                alert('Server error. Please ensure database migration has been run.');
+            }
+            setMetrics(null);
         } finally {
             setLoading(false);
         }
@@ -47,7 +62,16 @@ export default function ESGDashboard() {
     };
 
     if (loading) {
-        return <div className="loading-screen"><div className="spinner"></div></div>;
+        return (
+            <div className="loading-screen">
+                <div className="spinner"></div>
+                <p style={{ marginTop: 16, color: '#666' }}>
+                    Loading ESG metrics...
+                    <br />
+                    <small>First load may take 30-60 seconds (server waking up)</small>
+                </p>
+            </div>
+        );
     }
 
     if (!metrics) {

@@ -77,6 +77,7 @@ app.use('/api/tracking', require('./routes/tracking'));
 app.use('/api/export', require('./routes/export'));
 app.use('/api/biogas', require('./routes/biogas'));
 app.use('/api/esg', require('./routes/esg'));
+app.use('/api/seed', require('./routes/seed')); // Demo data seeding endpoint
 
 // Health check
 app.get('/api/health', (req, res) => {

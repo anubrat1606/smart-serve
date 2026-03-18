@@ -1,21 +1,22 @@
 const mongoose = require('mongoose');
 
-const connectDB = async () => {
-    try {
-        const mongoUri = process.env.MONGO_URI || process.env.MONGODB_URI;
-        
-        if (!mongoUri) {
-            console.error('❌ MONGO_URI environment variable is not set');
-            console.error('Available env vars:', Object.keys(process.env).filter(k => k.includes('MONGO')).join(', '));
-            process.exit(1);
+const connectDB = async (retries = 5, delay = 3000) => {
+    for (let attempt = 1; attempt <= retries; attempt++) {
+        try {
+            const conn = await mongoose.connect(process.env.MONGO_URL, {
+                serverSelectionTimeoutMS: 10000,
+            });
+            console.log(`MongoDB Connected: ${conn.connection.host}`);
+            return;
+        } catch (error) {
+            console.error(`MongoDB Connection Error (attempt ${attempt}/${retries}): ${error.message}`);
+            if (attempt < retries) {
+                console.log(`Retrying in ${delay / 1000}s...`);
+                await new Promise(res => setTimeout(res, delay));
+            } else {
+                console.error('All MongoDB connection attempts failed. Server will continue without DB.');
+            }
         }
-        
-        console.log('🔌 Connecting to MongoDB...');
-        const conn = await mongoose.connect(mongoUri);
-        console.log(`MongoDB Connected: ${conn.connection.host}`);
-    } catch (error) {
-        console.error(`MongoDB Connection Error: ${error.message}`);
-        process.exit(1);
     }
 };
 

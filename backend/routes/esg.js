@@ -8,6 +8,8 @@
 const express = require('express');
 const ESGReporter = require('../services/esgReporter');
 const ESGReport = require('../models/ESGReport');
+const ComplianceTarget = require('../models/ComplianceTarget');
+const reportExportService = require('../services/reportExportService');
 const { protect, authorize } = require('../middleware/auth');
 const { cacheMiddleware } = require('../middleware/cache');
 
@@ -50,16 +52,32 @@ router.get('/dashboard', authorize('government', 'admin'), cacheMiddleware(CACHE
         // Get dashboard metrics
         const metrics = await esgReporter.getDashboardMetrics(filters);
 
+        // Check if we have any data
+        const hasData = metrics.environmental.totalWasteReduced > 0 || 
+                       metrics.social.mealsRedistributed > 0;
+
         res.json({
             success: true,
-            data: metrics
+            data: metrics,
+            hasData: hasData,
+            message: hasData ? null : 'No data available for the selected filters. Try adjusting your date range or removing filters.'
         });
     } catch (error) {
         console.error('Error fetching ESG dashboard metrics:', error);
+        
+        // Log error with context
+        const logger = require('../services/loggerService');
+        logger.logError('ESG dashboard metrics error', {
+            error: error.message,
+            stack: error.stack,
+            userId: req.user?._id,
+            filters: req.query
+        });
+
         res.status(500).json({
             success: false,
-            message: 'Failed to fetch ESG dashboard metrics',
-            error: error.message
+            message: 'Failed to fetch ESG dashboard metrics. Please try again later.',
+            error: process.env.NODE_ENV === 'development' ? error.message : undefined
         });
     }
 });
@@ -192,17 +210,21 @@ router.get('/reports/:reportId', authorize('government', 'admin'), cacheMiddlewa
 
 /**
  * @route   GET /api/esg/reports/:reportId/export
- * @desc    Export report in specified format
+ * @desc    Export report in specified format with checksum verification
  * @access  Government User
  * @param   reportId - Unique report identifier
  * @query   format - Export format: 'pdf', 'csv', or 'json' (default: 'pdf')
  * @query   language - Report language: 'en', 'es', or 'fr' (default: report's language)
  * 
- * Requirement 7.6: Provide data export in CSV and PDF formats
+ * Requirement 7.6: Provide data export in CSV and PDF formats with checksum verification
  * 
- * Caching: 30 minutes TTL for performance optimization
+ * Features:
+ * - PDF generation using pdfkit with comprehensive formatting
+ * - Enhanced CSV generation with all essential data fields
+ * - Report checksum for data integrity verification
+ * - Secure download URLs with expiration (24 hours)
  */
-router.get('/reports/:reportId/export', authorize('government', 'admin'), cacheMiddleware(CACHE_TTL), async (req, res) => {
+router.get('/reports/:reportId/export', authorize('government', 'admin'), async (req, res) => {
     try {
         const { reportId } = req.params;
         const { format = 'pdf', language } = req.query;
@@ -217,7 +239,7 @@ router.get('/reports/:reportId/export', authorize('government', 'admin'), cacheM
         }
 
         // Find report
-        const report = await ESGReport.findOne({ reportId });
+        const report = await ESGReport.findOne({ reportId }).lean();
 
         if (!report) {
             return res.status(404).json({
@@ -226,10 +248,20 @@ router.get('/reports/:reportId/export', authorize('government', 'admin'), cacheM
             });
         }
 
+        // Verify checksum for data integrity
+        const calculatedChecksum = reportExportService.calculateChecksum(report);
+        if (calculatedChecksum !== report.checksum) {
+            console.error('Checksum mismatch for report:', reportId);
+            return res.status(500).json({
+                success: false,
+                message: 'Data integrity check failed. Report may be corrupted.'
+            });
+        }
+
         // Handle different export formats
         switch (format) {
             case 'json':
-                // Return report data as JSON
+                // Return report data as JSON with checksum
                 res.json({
                     success: true,
                     data: {
@@ -238,6 +270,8 @@ router.get('/reports/:reportId/export', authorize('government', 'admin'), cacheM
                         startDate: report.startDate,
                         endDate: report.endDate,
                         metrics: report.metrics,
+                        compliance: report.compliance,
+                        aiInsights: report.aiInsights,
                         generatedAt: report.generatedAt,
                         checksum: report.checksum,
                         language: language || report.language,
@@ -247,39 +281,73 @@ router.get('/reports/:reportId/export', authorize('government', 'admin'), cacheM
                 break;
 
             case 'csv':
-                // Generate CSV export
-                const csvData = generateCSVExport(report);
-                res.setHeader('Content-Type', 'text/csv');
+                // Generate enhanced CSV export
+                const csvData = reportExportService.generateCSV(report);
+                
+                // Set headers for CSV download
+                res.setHeader('Content-Type', 'text/csv; charset=utf-8');
                 res.setHeader('Content-Disposition', `attachment; filename="esg-report-${reportId}.csv"`);
+                res.setHeader('X-Report-Checksum', report.checksum);
+                
                 res.send(csvData);
                 break;
 
             case 'pdf':
-                // For PDF, return download URL or generate PDF
-                // In a full implementation, this would trigger PDF generation
-                // For now, return a placeholder response
-                if (report.downloadUrl) {
-                    res.json({
-                        success: true,
-                        data: {
-                            downloadUrl: report.downloadUrl,
-                            expiresAt: report.expiresAt
-                        }
-                    });
-                } else {
-                    res.status(503).json({
-                        success: false,
-                        message: 'PDF generation not yet available. Please use JSON or CSV format.'
-                    });
-                }
+                // Generate PDF report
+                const pdfBuffer = await reportExportService.generatePDF(report);
+                
+                // Generate secure download URL with 24-hour expiration
+                const { downloadUrl, expiresAt } = reportExportService.generateSecureDownloadUrl(
+                    reportId, 
+                    'pdf', 
+                    24
+                );
+
+                // Update report with download URL and expiration
+                await ESGReport.updateOne(
+                    { reportId },
+                    { 
+                        downloadUrl,
+                        expiresAt,
+                        status: 'completed'
+                    }
+                );
+
+                // Set headers for PDF download
+                res.setHeader('Content-Type', 'application/pdf');
+                res.setHeader('Content-Disposition', `attachment; filename="esg-report-${reportId}.pdf"`);
+                res.setHeader('X-Report-Checksum', report.checksum);
+                res.setHeader('X-Download-Expires', expiresAt.toISOString());
+                
+                res.send(pdfBuffer);
                 break;
         }
+
+        // Log export activity
+        const logger = require('../services/loggerService');
+        logger.logInfo('ESG report exported', {
+            reportId,
+            format,
+            userId: req.user._id,
+            checksum: report.checksum
+        });
+
     } catch (error) {
         console.error('Error exporting ESG report:', error);
+        
+        const logger = require('../services/loggerService');
+        logger.logError('ESG report export error', {
+            error: error.message,
+            stack: error.stack,
+            reportId: req.params.reportId,
+            format: req.query.format,
+            userId: req.user?._id
+        });
+
         res.status(500).json({
             success: false,
             message: 'Failed to export ESG report',
-            error: error.message
+            error: process.env.NODE_ENV === 'development' ? error.message : undefined
         });
     }
 });
@@ -460,51 +528,154 @@ router.get('/data-quality', authorize('government', 'admin'), cacheMiddleware(CA
 });
 
 /**
- * Helper function to generate CSV export from report data
- * @param {Object} report - ESG Report document
- * @returns {string} CSV formatted data
+ * @route   POST /api/esg/compliance/targets
+ * @desc    Set custom compliance target for a region
+ * @access  Government User, Admin
+ * @body    region - Region name (required)
+ * @body    targetRate - Target compliance rate percentage (0-100, required)
+ * @body    period - Period type: 'monthly', 'quarterly', or 'annual' (required)
+ * @body    notes - Optional notes about the target
+ * 
+ * Requirement 7.5: Allow Government_User to set custom compliance targets per region
  */
-function generateCSVExport(report) {
-    const lines = [];
-    
-    // Header
-    lines.push('ESG Compliance Report');
-    lines.push(`Report ID,${report.reportId}`);
-    lines.push(`Period,${report.period}`);
-    lines.push(`Start Date,${report.startDate.toISOString()}`);
-    lines.push(`End Date,${report.endDate.toISOString()}`);
-    lines.push(`Generated At,${report.generatedAt.toISOString()}`);
-    lines.push(`Checksum,${report.checksum}`);
-    lines.push('');
+router.post('/compliance/targets', authorize('government', 'admin'), async (req, res) => {
+    try {
+        const { region, targetRate, period, notes } = req.body;
 
-    // Environmental Metrics
-    lines.push('Environmental Metrics');
-    lines.push('Metric,Value,Unit');
-    lines.push(`Total Waste Reduced,${report.metrics.environmental.totalWasteReduced},kg`);
-    lines.push(`Carbon Emissions Avoided,${report.metrics.environmental.carbonEmissionsAvoided},kg CO2e`);
-    lines.push(`Biogas Energy Generated,${report.metrics.environmental.biogasEnergyGenerated},kWh`);
-    lines.push(`Water Saved,${report.metrics.environmental.waterSaved},liters`);
-    lines.push('');
+        // Validate required fields
+        if (!region) {
+            return res.status(400).json({
+                success: false,
+                message: 'Region is required'
+            });
+        }
 
-    // Social Metrics
-    lines.push('Social Impact Metrics');
-    lines.push('Metric,Value');
-    lines.push(`Meals Redistributed,${report.metrics.social.mealsRedistributed}`);
-    lines.push(`People Served,${report.metrics.social.peopleServed}`);
-    lines.push(`NGO Partnerships,${report.metrics.social.ngoPartnerships}`);
-    lines.push(`Communities Reached,${report.metrics.social.communitiesReached}`);
-    lines.push('');
+        if (targetRate === undefined || targetRate === null) {
+            return res.status(400).json({
+                success: false,
+                message: 'Target rate is required'
+            });
+        }
 
-    // Governance Metrics
-    lines.push('Governance Metrics');
-    lines.push('Metric,Value,Unit');
-    lines.push(`Compliance Rate,${report.metrics.governance.complianceRate},%`);
-    lines.push(`Audit Completion,${report.metrics.governance.auditCompletion},%`);
-    lines.push(`Data Quality Score,${report.metrics.governance.dataQualityScore},/100`);
-    lines.push(`Average Response Time,${report.metrics.governance.averageResponseTime},hours`);
-    lines.push(`Issues Resolved,${report.metrics.governance.issuesResolved}`);
+        if (!period) {
+            return res.status(400).json({
+                success: false,
+                message: 'Period is required'
+            });
+        }
 
-    return lines.join('\n');
-}
+        // Validate targetRate range
+        if (targetRate < 0 || targetRate > 100) {
+            return res.status(400).json({
+                success: false,
+                message: 'Target rate must be between 0 and 100'
+            });
+        }
+
+        // Validate period
+        const validPeriods = ['monthly', 'quarterly', 'annual'];
+        if (!validPeriods.includes(period)) {
+            return res.status(400).json({
+                success: false,
+                message: `Invalid period. Must be one of: ${validPeriods.join(', ')}`
+            });
+        }
+
+        // Create compliance target
+        const complianceTarget = await ComplianceTarget.create({
+            region,
+            targetRate,
+            period,
+            setBy: req.user._id,
+            notes: notes || undefined,
+        });
+
+        res.status(201).json({
+            success: true,
+            data: {
+                id: complianceTarget._id,
+                region: complianceTarget.region,
+                targetRate: complianceTarget.targetRate,
+                period: complianceTarget.period,
+                effectiveFrom: complianceTarget.effectiveFrom,
+                notes: complianceTarget.notes,
+                createdAt: complianceTarget.createdAt,
+            }
+        });
+    } catch (error) {
+        console.error('Error creating compliance target:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Failed to create compliance target',
+            error: process.env.NODE_ENV === 'development' ? error.message : undefined
+        });
+    }
+});
+
+/**
+ * @route   GET /api/esg/compliance/targets
+ * @desc    Get compliance targets with optional filtering
+ * @access  Government User, Admin
+ * @query   region - Optional region filter
+ * @query   period - Optional period filter ('monthly', 'quarterly', 'annual')
+ * 
+ * Requirement 7.5: Allow Government_User to retrieve custom compliance targets
+ */
+router.get('/compliance/targets', authorize('government', 'admin'), async (req, res) => {
+    try {
+        const { region, period } = req.query;
+
+        // Build query
+        const query = {};
+        if (region) {
+            query.region = region;
+        }
+        if (period) {
+            // Validate period
+            const validPeriods = ['monthly', 'quarterly', 'annual'];
+            if (!validPeriods.includes(period)) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Invalid period. Must be one of: ${validPeriods.join(', ')}`
+                });
+            }
+            query.period = period;
+        }
+
+        // Get compliance targets, sorted by most recent first
+        const targets = await ComplianceTarget.find(query)
+            .populate('setBy', 'name email organization')
+            .sort({ effectiveFrom: -1, createdAt: -1 })
+            .lean();
+
+        res.json({
+            success: true,
+            data: targets.map(target => ({
+                id: target._id,
+                region: target.region,
+                targetRate: target.targetRate,
+                period: target.period,
+                effectiveFrom: target.effectiveFrom,
+                notes: target.notes,
+                setBy: target.setBy ? {
+                    id: target.setBy._id,
+                    name: target.setBy.name,
+                    email: target.setBy.email,
+                    organization: target.setBy.organization,
+                } : null,
+                createdAt: target.createdAt,
+                updatedAt: target.updatedAt,
+            })),
+            count: targets.length
+        });
+    } catch (error) {
+        console.error('Error fetching compliance targets:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Failed to fetch compliance targets',
+            error: process.env.NODE_ENV === 'development' ? error.message : undefined
+        });
+    }
+});
 
 module.exports = router;

@@ -13,13 +13,20 @@ export default function ProtectedRoute({ children, roles }) {
         );
     }
 
+    // Not authenticated - redirect to login
     if (!user) {
         return <Navigate to="/login" replace />;
     }
 
-    if (roles && !roles.includes(user.role)) {
-        return <Navigate to={`/${user.role}`} replace />;
+    // Role-based access control
+    if (roles && roles.length > 0) {
+        if (!roles.includes(user.role)) {
+            // User doesn't have required role - redirect to their dashboard
+            console.warn(`Access denied: User role '${user.role}' not in allowed roles [${roles.join(', ')}]`);
+            return <Navigate to={`/${user.role}`} replace />;
+        }
     }
 
+    // User is authenticated and has required role
     return children;
 }

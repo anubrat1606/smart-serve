@@ -1,0 +1,85 @@
+ESG Compliance Report
+
+Report Information
+Report ID,TEST-2024-001
+Period,monthly
+Start Date,2024-01-01T00:00:00.000Z
+End Date,2024-01-31T00:00:00.000Z
+Generated At,2026-03-10T17:56:04.161Z
+Language,en
+Checksum,2672711d50c406a62413fcc3f63a30d83c8ff824731f3c1a64b17d97b3e8991f
+
+Filters Applied
+Region,North America
+Institution Type,University
+
+
+Environmental Impact Metrics
+Metric,Value,Unit
+Total Waste Reduced,1250.75,kg
+Carbon Emissions Avoided,3752.25,kg CO2e
+Biogas Energy Generated,625.38,kWh
+Water Saved,15009,liters
+
+Environmental Breakdown
+Category,Value,Unit
+Food Waste,1000,kg
+Packaging,250.75,kg
+
+
+Social Impact Metrics
+Metric,Value
+Meals Redistributed,4500
+People Served,1350
+NGO Partnerships,12
+Communities Reached,8
+
+Social Impact Breakdown
+NGO ID,Meals Provided,Region
+507f1f77bcf86cd799439011,2000,Downtown
+507f1f77bcf86cd799439012,2500,Suburbs
+
+
+Governance Metrics
+Metric,Value,Unit
+Compliance Rate,92.5,%
+Audit Completion,88,%
+Data Quality Score,95.3,/100
+Average Response Time,2.5,hours
+Issues Resolved,45,count
+
+
+Compliance Status
+Attribute,Value
+Status,compliant
+Threshold,85%
+
+Compliance Gaps
+Category,Description,Severity
+Environmental,Biogas energy generation below target,low
+
+Compliance Trends
+Period,Compliance Rate,Timestamp
+2024-01,92.5,2024-01-31T00:00:00.000Z
+2023-12,90,2023-12-31T00:00:00.000Z
+
+
+AI-Powered Recommendations
+Recommendation
+"Increase meal planning accuracy to reduce waste by 15%"
+"Partner with 3 additional NGOs in underserved areas"
+"Implement real-time tracking for all food transfers"
+"Conduct quarterly compliance audits"
+"Enhance data collection processes for better quality scores"
+
+AI Predictions
+Metric,Predicted Value,Confidence,Timeframe
+Waste Reduction,1400,0.85,Next Month
+Meals Redistributed,5000,0.78,Next Month
+
+AI Insights Generated At,2026-03-10T17:56:04.161Z
+
+
+Data Integrity
+Checksum,2672711d50c406a62413fcc3f63a30d83c8ff824731f3c1a64b17d97b3e8991f
+Note: Verify checksum to ensure data integrity

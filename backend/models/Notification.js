@@ -9,7 +9,7 @@ const notificationSchema = new mongoose.Schema({
     },
     type: {
         type: String,
-        enum: ['surplus_matched', 'pickup_accepted', 'pickup_status', 'delivery_complete', 'system', 'safety_alert'],
+        enum: ['surplus_matched', 'pickup_accepted', 'pickup_status', 'delivery_complete', 'system', 'safety_alert', 'compliance_alert'],
         required: true,
     },
     title: {

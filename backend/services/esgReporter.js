@@ -135,14 +135,15 @@ class ESGReporter {
      * @returns {string} SHA-256 checksum
      */
     _calculateChecksum(reportData) {
-        // Create a deterministic string representation of the report data
-        const dataString = JSON.stringify(reportData, Object.keys(reportData).sort());
-        
-        // Calculate SHA-256 hash
-        return crypto
-            .createHash('sha256')
-            .update(dataString)
-            .digest('hex');
+        // Must match reportExportService.calculateChecksum exactly so export verification passes
+        const dataString = JSON.stringify({
+            reportId: reportData.reportId,
+            period:   reportData.period,
+            startDate: reportData.startDate,
+            endDate:   reportData.endDate,
+            metrics:   reportData.metrics
+        });
+        return crypto.createHash('sha256').update(dataString).digest('hex');
     }
 
     /**
@@ -234,6 +235,17 @@ class ESGReporter {
      * @returns {Promise<Object>} Environmental metrics
      */
     async _aggregateEnvironmentalMetrics(kitchenIds, startDate, endDate) {
+        // Handle empty kitchen list
+        if (!kitchenIds || kitchenIds.length === 0) {
+            return {
+                totalWasteReduced: 0,
+                carbonEmissionsAvoided: 0,
+                biogasEnergyGenerated: 0,
+                waterSaved: 0,
+                breakdown: []
+            };
+        }
+
         const query = {
             kitchenId: { $in: kitchenIds }
         };
@@ -246,6 +258,17 @@ class ESGReporter {
 
         // Get all food logs for the period
         const foodLogs = await FoodLog.find(query).lean();
+
+        // Handle empty food logs
+        if (!foodLogs || foodLogs.length === 0) {
+            return {
+                totalWasteReduced: 0,
+                carbonEmissionsAvoided: 0,
+                biogasEnergyGenerated: 0,
+                waterSaved: 0,
+                breakdown: []
+            };
+        }
 
         let totalWasteReduced = 0;
         let carbonEmissionsAvoided = 0;
@@ -326,6 +349,17 @@ class ESGReporter {
      * @returns {Promise<Object>} Social metrics
      */
     async _aggregateSocialMetrics(kitchenIds, startDate, endDate) {
+        // Handle empty kitchen list
+        if (!kitchenIds || kitchenIds.length === 0) {
+            return {
+                mealsRedistributed: 0,
+                peopleServed: 0,
+                ngoPartnerships: 0,
+                communitiesReached: 0,
+                breakdown: []
+            };
+        }
+
         const query = {
             kitchenId: { $in: kitchenIds },
             status: 'delivered'
@@ -342,6 +376,17 @@ class ESGReporter {
             .populate('surplusId')
             .populate('ngoId')
             .lean();
+
+        // Handle empty pickups
+        if (!pickups || pickups.length === 0) {
+            return {
+                mealsRedistributed: 0,
+                peopleServed: 0,
+                ngoPartnerships: 0,
+                communitiesReached: 0,
+                breakdown: []
+            };
+        }
 
         let mealsRedistributed = 0;
         let peopleServed = 0;
@@ -412,6 +457,17 @@ class ESGReporter {
      * @returns {Promise<Object>} Governance metrics
      */
     async _aggregateGovernanceMetrics(kitchenIds, startDate, endDate) {
+        // Handle empty kitchen list
+        if (!kitchenIds || kitchenIds.length === 0) {
+            return {
+                complianceRate: 100,
+                auditCompletion: 100,
+                dataQualityScore: 100,
+                averageResponseTime: 0,
+                issuesResolved: 0
+            };
+        }
+
         const dateQuery = {};
         if (startDate || endDate) {
             if (startDate) dateQuery.$gte = new Date(startDate);
@@ -427,6 +483,17 @@ class ESGReporter {
         }
 
         const foodLogs = await FoodLog.find(foodLogsQuery).lean();
+
+        // Handle empty food logs
+        if (!foodLogs || foodLogs.length === 0) {
+            return {
+                complianceRate: 100,
+                auditCompletion: 100,
+                dataQualityScore: 100,
+                averageResponseTime: 0,
+                issuesResolved: 0
+            };
+        }
 
         // Calculate compliance rate (percentage of logs with complete data)
         let compliantLogs = 0;

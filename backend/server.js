@@ -5,9 +5,15 @@ const path = require('path');
 const http = require('http');
 const connectDB = require('./config/db');
 const { initFirebase } = require('./config/firebase');
+const { validateEnvironment } = require('./utils/envValidator');
+const logger = require('./services/loggerService');
+const requestLogger = require('./middleware/requestLogger');
 
 // Load env vars
 dotenv.config();
+
+// Validate environment variables before starting server
+validateEnvironment();
 
 // Connect to database
 connectDB();
@@ -62,6 +68,9 @@ app.use(cors({
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 
+// Request logging middleware
+app.use(requestLogger);
+
 // Static files for uploads
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
@@ -86,7 +95,17 @@ app.get('/api/health', (req, res) => {
 
 // Error handling middleware
 app.use((err, req, res, next) => {
-    console.error(err.stack);
+    // Log the error with full context
+    logger.logError('Unhandled error', {
+        error: err.message,
+        stack: err.stack,
+        method: req.method,
+        path: req.path,
+        userId: req.user?.id,
+        userEmail: req.user?.email,
+        ip: req.ip || req.connection.remoteAddress
+    });
+    
     res.status(err.statusCode || 500).json({
         success: false,
         message: err.message || 'Internal Server Error',
@@ -101,33 +120,37 @@ if (!fs.existsSync(path.join(__dirname, 'uploads'))) {
 
 // Socket.io connection handler
 io.on('connection', (socket) => {
-    console.log('Client connected:', socket.id);
+    logger.info('Socket.io client connected', { socketId: socket.id });
 
     socket.on('join-user', (userId) => {
         socket.join(`user-${userId}`);
+        logger.debug('User joined room', { userId, socketId: socket.id });
     });
 
     socket.on('join-pickup', (pickupId) => {
         socket.join(`pickup-${pickupId}`);
+        logger.debug('User joined pickup room', { pickupId, socketId: socket.id });
     });
 
     socket.on('leave-pickup', (pickupId) => {
         socket.leave(`pickup-${pickupId}`);
+        logger.debug('User left pickup room', { pickupId, socketId: socket.id });
     });
 
     socket.on('join-tracking', () => {
         socket.join('tracking');
+        logger.debug('User joined tracking room', { socketId: socket.id });
     });
 
     socket.on('disconnect', () => {
-        console.log('Client disconnected:', socket.id);
+        logger.info('Socket.io client disconnected', { socketId: socket.id });
     });
 });
 
 const PORT = process.env.PORT || 5000;
 server.listen(PORT, () => {
-    console.log(`SmartServe API running on port ${PORT}`);
-    console.log('Socket.io ready for real-time connections');
+    logger.info(`SmartServe API running on port ${PORT}`);
+    logger.info('Socket.io ready for real-time connections');
 });
 
 module.exports = { app, server };

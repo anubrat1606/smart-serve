@@ -9,36 +9,77 @@ export function AuthProvider({ children }) {
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
-        if (token) {
-            api.get('/auth/me')
-                .then(res => {
-                    setUser(res.data.user);
-                    localStorage.setItem('smartserve_user', JSON.stringify(res.data.user));
-                })
-                .catch(() => {
-                    logout();
-                })
-                .finally(() => setLoading(false));
+        // Try to restore session from localStorage
+        const storedToken = localStorage.getItem('smartserve_token');
+        const storedUser = localStorage.getItem('smartserve_user');
+
+        if (storedToken && storedUser) {
+            try {
+                const parsedUser = JSON.parse(storedUser);
+                setUser(parsedUser);
+                setToken(storedToken);
+                
+                // Verify token is still valid
+                api.get('/auth/me')
+                    .then(res => {
+                        setUser(res.data.user);
+                        localStorage.setItem('smartserve_user', JSON.stringify(res.data.user));
+                    })
+                    .catch(() => {
+                        // Token expired or invalid, clear session
+                        logout();
+                    })
+                    .finally(() => setLoading(false));
+            } catch (error) {
+                // Invalid stored data, clear session
+                logout();
+                setLoading(false);
+            }
         } else {
             setLoading(false);
         }
-    }, [token]);
+    }, []);
 
-    const login = async (email, password) => {
-        const res = await api.post('/auth/login', { email, password });
-        setToken(res.data.token);
-        setUser(res.data.user);
-        localStorage.setItem('smartserve_token', res.data.token);
-        localStorage.setItem('smartserve_user', JSON.stringify(res.data.user));
+    const login = async (email, password, firebaseToken = null) => {
+        const payload = firebaseToken 
+            ? { firebaseToken } 
+            : { email, password };
+        
+        const res = await api.post('/auth/login', payload);
+        
+        if (res.data.success) {
+            setToken(res.data.token);
+            setUser(res.data.user);
+            localStorage.setItem('smartserve_token', res.data.token);
+            localStorage.setItem('smartserve_user', JSON.stringify(res.data.user));
+        }
+        
+        return res.data;
+    };
+
+    const loginWithFirebase = async (firebaseToken) => {
+        const res = await api.post('/auth/login', { firebaseToken });
+        
+        if (res.data.success) {
+            setToken(res.data.token);
+            setUser(res.data.user);
+            localStorage.setItem('smartserve_token', res.data.token);
+            localStorage.setItem('smartserve_user', JSON.stringify(res.data.user));
+        }
+        
         return res.data;
     };
 
     const register = async (userData) => {
         const res = await api.post('/auth/register', userData);
-        setToken(res.data.token);
-        setUser(res.data.user);
-        localStorage.setItem('smartserve_token', res.data.token);
-        localStorage.setItem('smartserve_user', JSON.stringify(res.data.user));
+        
+        if (res.data.success) {
+            setToken(res.data.token);
+            setUser(res.data.user);
+            localStorage.setItem('smartserve_token', res.data.token);
+            localStorage.setItem('smartserve_user', JSON.stringify(res.data.user));
+        }
+        
         return res.data;
     };
 
@@ -50,7 +91,7 @@ export function AuthProvider({ children }) {
     };
 
     return (
-        <AuthContext.Provider value={{ user, token, loading, login, register, logout }}>
+        <AuthContext.Provider value={{ user, token, loading, login, loginWithFirebase, register, logout }}>
             {children}
         </AuthContext.Provider>
     );

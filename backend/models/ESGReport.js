@@ -15,11 +15,32 @@ const ngoBreakdownSchema = new mongoose.Schema({
     region: String,
 }, { _id: false });
 
+const complianceGapSchema = new mongoose.Schema({
+    category: String,
+    description: String,
+    severity: {
+        type: String,
+        enum: ['low', 'medium', 'high'],
+    },
+}, { _id: false });
+
+const complianceTrendSchema = new mongoose.Schema({
+    period: String,
+    complianceRate: Number,
+    timestamp: Date,
+}, { _id: false });
+
+const aiPredictionSchema = new mongoose.Schema({
+    metric: String,
+    predictedValue: Number,
+    confidence: Number,
+    timeframe: String,
+}, { _id: false });
+
 const esgReportSchema = new mongoose.Schema({
     reportId: {
         type: String,
         required: true,
-        unique: true,
     },
     period: {
         type: String,
@@ -79,6 +100,24 @@ const esgReportSchema = new mongoose.Schema({
             issuesResolved: Number,
         },
     },
+    compliance: {
+        status: {
+            type: String,
+            enum: ['compliant', 'warning', 'non_compliant'],
+            default: 'compliant',
+        },
+        threshold: {
+            type: Number,
+            default: 85,
+        },
+        gaps: [complianceGapSchema],
+        trends: [complianceTrendSchema],
+    },
+    aiInsights: {
+        recommendations: [String],
+        predictions: [aiPredictionSchema],
+        generatedAt: Date,
+    },
     checksum: {
         type: String,
         required: true,
@@ -99,5 +138,6 @@ esgReportSchema.index({ reportId: 1 }, { unique: true });
 esgReportSchema.index({ generatedAt: -1 });
 esgReportSchema.index({ 'filters.region': 1, period: 1 });
 esgReportSchema.index({ status: 1 });
+esgReportSchema.index({ 'compliance.status': 1 });
 
 module.exports = mongoose.model('ESGReport', esgReportSchema);

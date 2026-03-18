@@ -62,8 +62,19 @@ router.get('/dashboard', async (req, res) => {
         // Kitchen compliance (who's logging food)
         const thirtyDaysAgo = new Date();
         thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-        const activeKitchens = await FoodLog.distinct('kitchenId', { date: { $gte: thirtyDaysAgo } });
-        const complianceRate = totalKitchens > 0 ? Math.round((activeKitchens.length / totalKitchens) * 100 * 10) / 10 : 0;
+        
+        // Get all kitchen IDs
+        const allKitchenIds = await User.find({ role: 'kitchen' }).distinct('_id');
+        
+        // Get active kitchens (those who logged food in last 30 days) that still exist
+        const activeKitchenIds = await FoodLog.distinct('kitchenId', { 
+            date: { $gte: thirtyDaysAgo },
+            kitchenId: { $in: allKitchenIds }
+        });
+        
+        // Cap compliance rate at 100% to prevent display issues
+        const rawComplianceRate = totalKitchens > 0 ? (activeKitchenIds.length / totalKitchens) * 100 : 0;
+        const complianceRate = Math.min(Math.round(rawComplianceRate * 10) / 10, 100);
 
         res.json({
             success: true,
@@ -78,7 +89,7 @@ router.get('/dashboard', async (req, res) => {
                 safetyDistribution: safetyDist,
                 monthlyTrend,
                 cityBreakdown,
-                compliance: { activeKitchens: activeKitchens.length, totalKitchens, complianceRate },
+                compliance: { activeKitchens: activeKitchenIds.length, totalKitchens, complianceRate },
             },
         });
     } catch (error) {

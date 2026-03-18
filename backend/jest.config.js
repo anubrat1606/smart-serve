@@ -1,14 +1,11 @@
 module.exports = {
   testEnvironment: 'node',
+  coveragePathIgnorePatterns: ['/node_modules/'],
   testMatch: ['**/__tests__/**/*.test.js'],
   collectCoverageFrom: [
-    'models/**/*.js',
     'services/**/*.js',
-    'routes/**/*.js',
-    '!**/node_modules/**',
+    'utils/**/*.js',
+    'middleware/**/*.js',
   ],
-  coverageDirectory: 'coverage',
-  verbose: true,
-  testTimeout: 30000,
-  setupFilesAfterEnv: ['<rootDir>/__tests__/setup.js'],
+  setupFilesAfterEnv: ['<rootDir>/jest.setup.js'],
 };

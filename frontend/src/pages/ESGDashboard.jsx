@@ -39,12 +39,21 @@ export default function ESGDashboard() {
             clearTimeout(timeoutId);
             
             setMetrics(response.data.data);
+            
+            // Show message if no data available
+            if (response.data.hasData === false && response.data.message) {
+                console.info('ESG Dashboard:', response.data.message);
+            }
         } catch (error) {
             console.error('Error fetching ESG metrics:', error);
             if (error.name === 'AbortError') {
                 alert('Request timed out. The server may be waking up (Render free tier). Please try again in a moment.');
             } else if (error.response?.status === 500) {
-                alert('Server error. Please ensure database migration has been run.');
+                alert('Server error loading ESG metrics. Please check if demo data has been seeded or try again later.');
+            } else if (error.response?.status === 401) {
+                alert('Authentication required. Please log in again.');
+            } else {
+                alert('Failed to load ESG metrics. Please try again later.');
             }
             setMetrics(null);
         } finally {
@@ -75,10 +84,52 @@ export default function ESGDashboard() {
     }
 
     if (!metrics) {
-        return <div className="empty-state card"><p>No ESG data available yet.</p></div>;
+        return (
+            <div className="dashboard">
+                <div className="page-header">
+                    <div>
+                        <h1>🌍 ESG Dashboard</h1>
+                        <p className="subtitle">Environmental, Social, and Governance Impact Metrics</p>
+                    </div>
+                </div>
+                <div className="empty-state card">
+                    <div style={{ textAlign: 'center', padding: '40px 20px' }}>
+                        <div style={{ fontSize: '4rem', marginBottom: '16px' }}>📊</div>
+                        <h2 style={{ marginBottom: '12px' }}>No ESG Data Available</h2>
+                        <p style={{ color: '#64748b', marginBottom: '24px' }}>
+                            There is no data to display yet. This could be because:
+                        </p>
+                        <ul style={{ textAlign: 'left', maxWidth: '500px', margin: '0 auto 24px', color: '#64748b' }}>
+                            <li>No kitchens have logged food data yet</li>
+                            <li>No food has been redistributed to NGOs</li>
+                            <li>The selected filters don't match any data</li>
+                        </ul>
+                        <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
+                            <button 
+                                className="btn-primary" 
+                                onClick={() => window.location.href = '/government'}
+                            >
+                                Go to Dashboard
+                            </button>
+                            <button 
+                                className="btn-ghost" 
+                                onClick={fetchMetrics}
+                            >
+                                <FiRefreshCw /> Retry
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        );
     }
 
     const { environmental, social, governance, trends } = metrics;
+
+    // Check if we have any meaningful data
+    const hasAnyData = environmental.totalWasteReduced > 0 || 
+                      social.mealsRedistributed > 0 ||
+                      (environmental.breakdown && environmental.breakdown.length > 0);
 
     // Prepare chart data
     const environmentalBreakdown = environmental.breakdown?.slice(0, 8) || [];
@@ -147,6 +198,21 @@ export default function ESGDashboard() {
                     </button>
                 </div>
             </div>
+
+            {/* No data notice */}
+            {!hasAnyData && (
+                <div className="card" style={{ marginBottom: 24, background: '#fef3c7', border: '1px solid #fde68a' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                        <span style={{ fontSize: '1.5rem' }}>ℹ️</span>
+                        <div>
+                            <strong style={{ color: '#92400e' }}>No Data for Selected Filters</strong>
+                            <p style={{ margin: '4px 0 0', color: '#78350f', fontSize: '0.9rem' }}>
+                                No food logs or pickups match your current filters. Try adjusting the date range or removing filters to see data.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* Environmental Metrics */}
             <div className="card" style={{ marginBottom: 24 }}>

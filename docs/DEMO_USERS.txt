@@ -1,0 +1,109 @@
+SmartServe Demo User Credentials
+=================================
+All accounts use password: demo123
+Backend API: https://smartserve-backend-doxp.onrender.com
+Note: Free Render instance may take ~50s to wake up on first request.
+
+=================================
+GOVERNMENT USER (1)
+=================================
+Email:        gov@demo.com
+Password:     demo123
+Role:         Government
+Name:         District Food Officer
+Organization: FSSAI - Food Safety Division
+Phone:        +91 11 2345 6789
+City:         New Delhi
+
+=================================
+KITCHEN USERS (50) — kitchen1 to kitchen50
+=================================
+Password for all: demo123
+Role: kitchen
+
+kitchen1@demo.com   | Maharashtra University Kitchen 1   | Mumbai
+kitchen2@demo.com   | Delhi Hospital Kitchen 2           | New Delhi
+kitchen3@demo.com   | Karnataka Corporate Kitchen 3      | Bangalore
+kitchen4@demo.com   | Tamil Nadu Hotel Kitchen 4         | Chennai
+kitchen5@demo.com   | Gujarat School Kitchen 5           | Ahmedabad
+kitchen6@demo.com   | Maharashtra University Kitchen 6   | Mumbai
+kitchen7@demo.com   | Delhi Hospital Kitchen 7           | New Delhi
+kitchen8@demo.com   | Karnataka Corporate Kitchen 8      | Bangalore
+kitchen9@demo.com   | Tamil Nadu Hotel Kitchen 9         | Chennai
+kitchen10@demo.com  | Gujarat School Kitchen 10          | Ahmedabad
+kitchen11@demo.com  | Maharashtra University Kitchen 11  | Mumbai
+kitchen12@demo.com  | Delhi Hospital Kitchen 12          | New Delhi
+kitchen13@demo.com  | Karnataka Corporate Kitchen 13     | Bangalore
+kitchen14@demo.com  | Tamil Nadu Hotel Kitchen 14        | Chennai
+kitchen15@demo.com  | Gujarat School Kitchen 15          | Ahmedabad
+kitchen16@demo.com  | Maharashtra University Kitchen 16  | Mumbai
+kitchen17@demo.com  | Delhi Hospital Kitchen 17          | New Delhi
+kitchen18@demo.com  | Karnataka Corporate Kitchen 18     | Bangalore
+kitchen19@demo.com  | Tamil Nadu Hotel Kitchen 19        | Chennai
+kitchen20@demo.com  | Gujarat School Kitchen 20          | Ahmedabad
+kitchen21@demo.com  | Maharashtra University Kitchen 21  | Mumbai
+kitchen22@demo.com  | Delhi Hospital Kitchen 22          | New Delhi
+kitchen23@demo.com  | Karnataka Corporate Kitchen 23     | Bangalore
+kitchen24@demo.com  | Tamil Nadu Hotel Kitchen 24        | Chennai
+kitchen25@demo.com  | Gujarat School Kitchen 25          | Ahmedabad
+kitchen26@demo.com  | Maharashtra University Kitchen 26  | Mumbai
+kitchen27@demo.com  | Delhi Hospital Kitchen 27          | New Delhi
+kitchen28@demo.com  | Karnataka Corporate Kitchen 28     | Bangalore
+kitchen29@demo.com  | Tamil Nadu Hotel Kitchen 29        | Chennai
+kitchen30@demo.com  | Gujarat School Kitchen 30          | Ahmedabad
+kitchen31@demo.com  | Maharashtra University Kitchen 31  | Mumbai
+kitchen32@demo.com  | Delhi Hospital Kitchen 32          | New Delhi
+kitchen33@demo.com  | Karnataka Corporate Kitchen 33     | Bangalore
+kitchen34@demo.com  | Tamil Nadu Hotel Kitchen 34        | Chennai
+kitchen35@demo.com  | Gujarat School Kitchen 35          | Ahmedabad
+kitchen36@demo.com  | Maharashtra University Kitchen 36  | Mumbai
+kitchen37@demo.com  | Delhi Hospital Kitchen 37          | New Delhi
+kitchen38@demo.com  | Karnataka Corporate Kitchen 38     | Bangalore
+kitchen39@demo.com  | Tamil Nadu Hotel Kitchen 39        | Chennai
+kitchen40@demo.com  | Gujarat School Kitchen 40          | Ahmedabad
+kitchen41@demo.com  | Maharashtra University Kitchen 41  | Mumbai
+kitchen42@demo.com  | Delhi Hospital Kitchen 42          | New Delhi
+kitchen43@demo.com  | Karnataka Corporate Kitchen 43     | Bangalore
+kitchen44@demo.com  | Tamil Nadu Hotel Kitchen 44        | Chennai
+kitchen45@demo.com  | Gujarat School Kitchen 45          | Ahmedabad
+kitchen46@demo.com  | Maharashtra University Kitchen 46  | Mumbai
+kitchen47@demo.com  | Delhi Hospital Kitchen 47          | New Delhi
+kitchen48@demo.com  | Karnataka Corporate Kitchen 48     | Bangalore
+kitchen49@demo.com  | Tamil Nadu Hotel Kitchen 49        | Chennai
+kitchen50@demo.com  | Gujarat School Kitchen 50          | Ahmedabad
+
+=================================
+NGO USERS (25) — ngo1 to ngo25
+=================================
+Password for all: demo123
+Role: ngo
+
+ngo1@demo.com   | Maharashtra Food Relief NGO 1   | Mumbai
+ngo2@demo.com   | Delhi Food Relief NGO 2         | New Delhi
+ngo3@demo.com   | Karnataka Food Relief NGO 3     | Bangalore
+ngo4@demo.com   | Tamil Nadu Food Relief NGO 4    | Chennai
+ngo5@demo.com   | Gujarat Food Relief NGO 5       | Ahmedabad
+ngo6@demo.com   | Maharashtra Food Relief NGO 6   | Mumbai
+ngo7@demo.com   | Delhi Food Relief NGO 7         | New Delhi
+ngo8@demo.com   | Karnataka Food Relief NGO 8     | Bangalore
+ngo9@demo.com   | Tamil Nadu Food Relief NGO 9    | Chennai
+ngo10@demo.com  | Gujarat Food Relief NGO 10      | Ahmedabad
+ngo11@demo.com  | Maharashtra Food Relief NGO 11  | Mumbai
+ngo12@demo.com  | Delhi Food Relief NGO 12        | New Delhi
+ngo13@demo.com  | Karnataka Food Relief NGO 13    | Bangalore
+ngo14@demo.com  | Tamil Nadu Food Relief NGO 14   | Chennai
+ngo15@demo.com  | Gujarat Food Relief NGO 15      | Ahmedabad
+ngo16@demo.com  | Maharashtra Food Relief NGO 16  | Mumbai
+ngo17@demo.com  | Delhi Food Relief NGO 17        | New Delhi
+ngo18@demo.com  | Karnataka Food Relief NGO 18    | Bangalore
+ngo19@demo.com  | Tamil Nadu Food Relief NGO 19   | Chennai
+ngo20@demo.com  | Gujarat Food Relief NGO 20      | Ahmedabad
+ngo21@demo.com  | Maharashtra Food Relief NGO 21  | Mumbai
+ngo22@demo.com  | Delhi Food Relief NGO 22        | New Delhi
+ngo23@demo.com  | Karnataka Food Relief NGO 23    | Bangalore
+ngo24@demo.com  | Tamil Nadu Food Relief NGO 24   | Chennai
+ngo25@demo.com  | Gujarat Food Relief NGO 25      | Ahmedabad
+
+=================================
+TOTAL: 76 users (1 government + 50 kitchens + 25 NGOs)
+=================================

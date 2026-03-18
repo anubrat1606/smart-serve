@@ -1,5 +1,7 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const authService = require('../services/authService');
+const logger = require('../services/loggerService');
 
 // Protect routes — verify JWT
 const protect = async (req, res, next) => {
@@ -13,8 +15,11 @@ const protect = async (req, res, next) => {
             return res.status(401).json({ success: false, message: 'Not authorized — no token' });
         }
 
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
-        req.user = await User.findById(decoded.id);
+        // Use authService to verify JWT
+        const result = await authService.verifyJWT(token);
+        
+        // Fetch full user object
+        req.user = await User.findById(result.user.id);
 
         if (!req.user) {
             return res.status(401).json({ success: false, message: 'User not found' });
@@ -22,7 +27,16 @@ const protect = async (req, res, next) => {
 
         next();
     } catch (error) {
-        return res.status(401).json({ success: false, message: 'Not authorized — invalid token' });
+        logger.warn('JWT verification failed in middleware', {
+            error: error.message,
+            code: error.code,
+        });
+
+        return res.status(401).json({ 
+            success: false, 
+            message: error.message || 'Not authorized — invalid token',
+            code: error.code || 'auth/invalid-token',
+        });
     }
 };
 

@@ -16,7 +16,7 @@ const SurplusListing = require('./models/SurplusListing');
 const Pickup = require('./models/Pickup');
 const BiogasPlant = require('./models/BiogasPlant');
 
-const MONGO_URI = process.env.MONGO_URI || 'mongodb://localhost:27017/smartserve';
+const MONGO_URI = process.env.MONGO_URL || process.env.MONGO_URI || 'mongodb://localhost:27017/smartserve';
 
 async function seed() {
     await mongoose.connect(MONGO_URI);
@@ -64,24 +64,31 @@ async function seed() {
         location: { type: 'Point', coordinates: [77.2410, 28.6289] },
     };
 
-    // Upsert users (avoid duplicates)
+    // Upsert users — use insertMany-style direct insert to avoid double-hashing
+    // (password is already bcrypt-hashed above; User.create() would trigger pre-save hook again)
+    const upsertUser = async (data, label) => {
+        const existing = await User.findOne({ email: data.email });
+        if (existing) {
+            console.log(`  ↩️  ${label} exists: ${data.email}`);
+            return existing;
+        }
+        // Bypass pre-save hook by inserting the raw document directly
+        const [inserted] = await User.insertMany([data], { rawResult: false });
+        console.log(`  ✅ ${label}: ${data.email}`);
+        return inserted;
+    };
+
     const kitchens = [];
     for (const kd of kitchenData) {
-        const existing = await User.findOne({ email: kd.email });
-        if (existing) { kitchens.push(existing); console.log(`  ↩️  Kitchen exists: ${kd.email}`); }
-        else { const u = await User.create(kd); kitchens.push(u); console.log(`  ✅ Kitchen: ${kd.email}`); }
+        kitchens.push(await upsertUser(kd, 'Kitchen'));
     }
 
     const ngos = [];
     for (const nd of ngoData) {
-        const existing = await User.findOne({ email: nd.email });
-        if (existing) { ngos.push(existing); console.log(`  ↩️  NGO exists: ${nd.email}`); }
-        else { const u = await User.create(nd); ngos.push(u); console.log(`  ✅ NGO: ${nd.email}`); }
+        ngos.push(await upsertUser(nd, 'NGO'));
     }
 
-    let govUser = await User.findOne({ email: govData.email });
-    if (!govUser) { govUser = await User.create(govData); console.log(`  ✅ Government: ${govData.email}`); }
-    else { console.log(`  ↩️  Government exists: ${govData.email}`); }
+    const govUser = await upsertUser(govData, 'Government');
 
     console.log('\n📊 Creating food logs...');
 

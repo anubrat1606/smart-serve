@@ -27,11 +27,22 @@ function AppRoutes() {
     return <div className="loading-screen"><div className="spinner"></div><p>Loading SmartServe...</p></div>;
   }
 
+  // Helper function to get default route for user role
+  const getDefaultRoute = (role) => {
+    const roleRoutes = {
+      kitchen: '/kitchen',
+      ngo: '/ngo',
+      government: '/government',
+      admin: '/admin'
+    };
+    return roleRoutes[role] || '/';
+  };
+
   return (
     <Routes>
       {/* Public routes */}
-      <Route path="/login" element={user ? <Navigate to={`/${user.role}`} /> : <Login />} />
-      <Route path="/register" element={user ? <Navigate to={`/${user.role}`} /> : <Register />} />
+      <Route path="/login" element={user ? <Navigate to={getDefaultRoute(user.role)} replace /> : <Login />} />
+      <Route path="/register" element={user ? <Navigate to={getDefaultRoute(user.role)} replace /> : <Register />} />
 
       {/* Protected routes with layout */}
       <Route element={<ProtectedRoute><Layout /></ProtectedRoute>}>
@@ -62,8 +73,8 @@ function AppRoutes() {
       </Route>
 
       {/* Default redirect */}
-      <Route path="/" element={user ? <Navigate to={`/${user.role}`} /> : <LandingPage />} />
-      <Route path="*" element={<Navigate to="/" />} />
+      <Route path="/" element={user ? <Navigate to={getDefaultRoute(user.role)} replace /> : <LandingPage />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 }

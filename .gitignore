@@ -25,6 +25,8 @@ Thumbs.db
 # Logs
 *.log
 npm-debug.log*
+backend/logs/*
+!backend/logs/.gitkeep
 
 # Uploads (user-generated content)
 backend/uploads/*
@@ -37,6 +39,3 @@ backend/uploads/*
 
 # Gemini agent artifacts
 .gemini/
-
-# Firebase
-.firebase/

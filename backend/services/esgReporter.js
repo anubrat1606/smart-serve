@@ -633,6 +633,7 @@ class ESGReporter {
 
     /**
      * Calculate month-over-month trends for key metrics
+     * Avoids recursive getDashboardMetrics calls by querying directly.
      * 
      * @private
      * @param {Array} kitchenIds - Array of kitchen IDs
@@ -641,50 +642,30 @@ class ESGReporter {
      * @returns {Promise<Object>} Trend data
      */
     async _calculateTrends(kitchenIds, startDate, endDate) {
-        // Calculate current period metrics
-        const currentMetrics = await this.getDashboardMetrics({
-            startDate,
-            endDate
-        });
-
-        // Calculate previous period (same duration before startDate)
-        if (!startDate || !endDate) {
-            return {
-                wasteReduction: 0,
-                carbonReduction: 0,
-                mealsIncrease: 0
-            };
+        // Without a date range we can't compute a meaningful trend
+        if (!startDate || !endDate || !kitchenIds || kitchenIds.length === 0) {
+            return { wasteReduction: 0, carbonReduction: 0, mealsIncrease: 0 };
         }
 
         const periodDuration = new Date(endDate) - new Date(startDate);
         const prevStartDate = new Date(new Date(startDate) - periodDuration);
-        const prevEndDate = new Date(startDate);
+        const prevEndDate   = new Date(startDate);
 
-        const previousMetrics = await this.getDashboardMetrics({
-            startDate: prevStartDate,
-            endDate: prevEndDate
-        });
-
-        // Calculate percentage changes
-        const wasteReduction = this._calculatePercentageChange(
-            previousMetrics.environmental.totalWasteReduced,
-            currentMetrics.environmental.totalWasteReduced
-        );
-
-        const carbonReduction = this._calculatePercentageChange(
-            previousMetrics.environmental.carbonEmissionsAvoided,
-            currentMetrics.environmental.carbonEmissionsAvoided
-        );
-
-        const mealsIncrease = this._calculatePercentageChange(
-            previousMetrics.social.mealsRedistributed,
-            currentMetrics.social.mealsRedistributed
-        );
+        // Query previous period directly — no recursive getDashboardMetrics call
+        const [currentEnv, prevEnv, currentSocial, prevSocial] = await Promise.all([
+            this._aggregateEnvironmentalMetrics(kitchenIds, startDate, endDate),
+            this._aggregateEnvironmentalMetrics(kitchenIds, prevStartDate, prevEndDate),
+            this._aggregateSocialMetrics(kitchenIds, startDate, endDate),
+            this._aggregateSocialMetrics(kitchenIds, prevStartDate, prevEndDate),
+        ]);
 
         return {
-            wasteReduction: Math.round(wasteReduction * 100) / 100,
-            carbonReduction: Math.round(carbonReduction * 100) / 100,
-            mealsIncrease: Math.round(mealsIncrease * 100) / 100
+            wasteReduction: Math.round(this._calculatePercentageChange(
+                prevEnv.totalWasteReduced, currentEnv.totalWasteReduced) * 100) / 100,
+            carbonReduction: Math.round(this._calculatePercentageChange(
+                prevEnv.carbonEmissionsAvoided, currentEnv.carbonEmissionsAvoided) * 100) / 100,
+            mealsIncrease: Math.round(this._calculatePercentageChange(
+                prevSocial.mealsRedistributed, currentSocial.mealsRedistributed) * 100) / 100,
         };
     }
 

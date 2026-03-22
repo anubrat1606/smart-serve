@@ -678,4 +678,15 @@ router.get('/compliance/targets', authorize('government', 'admin'), async (req, 
     }
 });
 
+/**
+ * @route   POST /api/esg/cache/clear
+ * @desc    Clear ESG dashboard cache (admin only)
+ * @access  Admin
+ */
+router.post('/cache/clear', authorize('admin'), (req, res) => {
+    const { clearCache } = require('../middleware/cache');
+    clearCache('*esg*');
+    res.json({ success: true, message: 'ESG cache cleared' });
+});
+
 module.exports = router;
